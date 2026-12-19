@@ -59,13 +59,18 @@ def update_settings(
     return _settings_dict(risk)
 
 
-@router.get("/status")
-def get_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def worker_heartbeat(db: Session) -> tuple[bool, datetime | None]:
     beat = db.get(WorkerHeartbeat, "worker")
     beat_at = beat.beat_at if beat else None
     if beat_at is not None and beat_at.tzinfo is None:
         beat_at = beat_at.replace(tzinfo=timezone.utc)  # SQLite drops tzinfo
     alive = beat_at is not None and datetime.now(timezone.utc) - beat_at < HEARTBEAT_STALE_AFTER
+    return alive, beat_at
+
+
+@router.get("/status")
+def get_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    alive, beat_at = worker_heartbeat(db)
     risk = _risk(db, user)
     return {
         "worker_alive": alive,

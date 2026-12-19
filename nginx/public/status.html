@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Stock-olm 운영 현황</title>
+<style>
+  :root { color-scheme: light dark; --muted: #60646c; --card: #f0f0f3; --buy: #d93025; --sell: #1a73e8; }
+  @media (prefers-color-scheme: dark) { :root { --muted: #b0b4ba; --card: #212225; } }
+  body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+         margin: 0 auto; max-width: 720px; padding: 24px 16px 48px; line-height: 1.5; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border-radius: 14px; padding: 16px; margin-top: 16px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td:first-child { white-space: nowrap; }
+  .badge { color: #fff; border-radius: 6px; padding: 1px 8px; font-weight: 700; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <h1>Stock-olm 운영 현황</h1>
+  <div class="muted">개인 자동매매 실험의 공개 기록입니다. 투자 권유가 아니며 수익을 보장하지 않습니다.</div>
+
+  <div class="card">
+    <div id="health" class="muted">불러오는 중…</div>
+    <div id="mode" class="muted"></div>
+  </div>
+
+  <div class="card">
+    <strong>지난 신호</strong>
+    <div id="delay" class="muted"></div>
+    <table>
+      <thead><tr><th>날짜</th><th>종목</th><th>구분</th><th>전략 · 이유</th></tr></thead>
+      <tbody id="signals"></tbody>
+    </table>
+    <div id="empty" class="muted" hidden>아직 공개된 신호가 없습니다.</div>
+  </div>
+
+<script>
+  const MODE = {
+    SIGNAL_ONLY: "신호 알림만 (주문은 사람이 직접)",
+    APPROVAL: "승인형 반자동",
+    PAPER_AUTO: "모의투자 자동",
+    LIVE_AUTO: "실전 소액 자동",
+  };
+  const el = (tag, text, style) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (style) Object.assign(node.style, style);
+    return node;
+  };
+  async function getJson(path) {
+    const response = await fetch(path, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(String(response.status));
+    return response.json();
+  }
+  async function load() {
+    const health = document.getElementById("health");
+    try {
+      const status = await getJson("/api/v1/public/status");
+      health.replaceChildren();
+      const ok = status.worker_alive && !status.paused;
+      const dot = el("span", "", { background: ok ? "#1e8e3e" : "#d93025" });
+      dot.className = "dot";
+      health.append(dot, el("span", status.paused ? "일시 정지 중" : status.worker_alive ? "서버 정상" : "서버 응답 없음"));
+      if (status.worker_last_heartbeat) {
+        health.append(el("span", " · 마지막 확인 " + new Date(status.worker_last_heartbeat).toLocaleString("ko-KR")));
+      }
+      document.getElementById("mode").textContent = "운영 단계: " + (MODE[status.automation_mode] || status.automation_mode);
+      document.getElementById("delay").textContent =
+        "신호는 " + status.signal_delay_days + "일 뒤에 공개됩니다.";
+    } catch (error) {
+      health.textContent = error.message === "404" ? "공개 페이지가 꺼져 있습니다." : "현황을 불러오지 못했습니다.";
+      return;
+    }
+    const rows = await getJson("/api/v1/public/signals?limit=50").catch(() => []);
+    const body = document.getElementById("signals");
+    body.replaceChildren();
+    document.getElementById("empty").hidden = rows.length > 0;
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      const side = el("span", row.side === "BUY" ? "매수" : "매도", {
+        background: row.side === "BUY" ? "var(--buy)" : "var(--sell)",
+      });
+      side.className = "badge";
+      const sideCell = document.createElement("td");
+      sideCell.append(side);
+      const why = document.createElement("td");
+      why.append(el("div", row.strategy), el("div", row.reason, { color: "var(--muted)" }));
+      tr.append(el("td", row.signal_date), el("td", row.symbol), sideCell, why);
+      body.append(tr);
+    }
+  }
+  load();
+  setInterval(load, 60000);
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 """Tests for roadmap stage 0-1: login, devices, strategy configs, signals."""
 import os
-from datetime import date
+from datetime import date, timedelta
 
 os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
@@ -357,3 +357,44 @@ def test_signal_list_is_scoped_to_user(client, session_factory, signal_service, 
     detail = client.get(f"/api/v1/signals/{items[0]['id']}", headers=headers)
     assert detail.status_code == 200
     assert client.get("/api/v1/signals/999", headers=headers).status_code == 404
+
+
+# ---- public status page ----------------------------------------------------
+
+@pytest.fixture
+def public_client(client):
+    from app.api.v1 import public
+    client.app.include_router(public.router)
+    return client
+
+
+def test_public_endpoints_are_off_by_default(public_client, monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", False)
+    assert public_client.get("/api/v1/public/status").status_code == 404
+    assert public_client.get("/api/v1/public/signals").status_code == 404
+
+
+def test_public_signals_are_delayed_and_minimal(
+    public_client, session_factory, signal_service, prices, monkeypatch
+):
+    import app.api.v1.public as public
+
+    monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", True)
+    monkeypatch.setattr(settings, "PUBLIC_SIGNAL_DELAY_DAYS", 1)
+    _add_config(session_factory)
+    signal_day = _signal_days(prices).index[-1].date()
+    with session_factory() as db:
+        assert signal_service.run_daily(db, as_of=signal_day)
+
+    # Same day: hidden. A day later: visible, without price or parameters.
+    monkeypatch.setattr(public, "market_today", lambda: signal_day)
+    assert public_client.get("/api/v1/public/signals").json() == []
+    monkeypatch.setattr(public, "market_today", lambda: signal_day + timedelta(days=1))
+    items = public_client.get("/api/v1/public/signals").json()
+    assert len(items) == 1
+    assert set(items[0]) == {"symbol", "side", "signal_date", "strategy", "reason"}
+    assert items[0]["strategy"] == "이동평균 교차"
+
+    status = public_client.get("/api/v1/public/status").json()
+    assert status["paused"] is False
+    assert "kill_switch" not in status and "whitelist" not in status

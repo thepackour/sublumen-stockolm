@@ -46,6 +46,11 @@ class Settings:
     SIGNAL_JOB_HOUR: int = int(os.getenv("SIGNAL_JOB_HOUR", "16"))
     SIGNAL_JOB_MINUTE: int = int(os.getenv("SIGNAL_JOB_MINUTE", "10"))
 
+    # Read-only public status page (/status). Off unless set to "true".
+    PUBLIC_STATUS_ENABLED: bool = os.getenv("PUBLIC_STATUS_ENABLED", "false").lower() == "true"
+    # Signals appear on the public page only this many days after the signal date.
+    PUBLIC_SIGNAL_DELAY_DAYS: int = int(os.getenv("PUBLIC_SIGNAL_DELAY_DAYS", "1"))
+
     # Comma-separated browser origins allowed to call the API (web dev only;
     # the native app does not need CORS).
     CORS_ORIGINS: list[str] = [

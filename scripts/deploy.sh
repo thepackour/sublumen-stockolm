@@ -5,10 +5,11 @@
 #
 # Called by GitHub Actions through a forced SSH command (see
 # the Oracle deployment guide, section 7), or by hand:
-#   /opt/stockolm/scripts/deploy.sh <commit-sha>
+#   ~/sublumen/stockolm/scripts/deploy.sh <commit-sha>
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/opt/stockolm}"
+# Defaults to the checkout this script lives in, wherever that is.
+APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SHA="${1:-${SSH_ORIGINAL_COMMAND:-}}"
 if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "usage: deploy.sh <40-char commit sha>" >&2

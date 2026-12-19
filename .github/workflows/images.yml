@@ -56,7 +56,8 @@ jobs:
 
   # Deploy to the Oracle VM after the images are pushed.
   # Skipped (with a notice) until the ORACLE_* secrets are set.
-  # Setup: Oracle deployment guide (kept outside the repository), section 7.
+  # The VM needs no git clone: this job uploads the compose files, scripts and
+  # nginx template to APP_DIR/.incoming and runs scripts/deploy.sh there.
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -69,6 +70,9 @@ jobs:
       USER: ${{ secrets.ORACLE_USER }}
       KEY: ${{ secrets.ORACLE_SSH_KEY }}
       KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+      # Folder on the VM, relative to the user's home. Override with the
+      # ORACLE_APP_DIR repository variable.
+      APP_DIR: ${{ vars.ORACLE_APP_DIR || 'sublumen/stockolm' }}
     steps:
       - name: Check deploy secrets
         id: check
@@ -77,14 +81,17 @@ jobs:
             echo "::notice::ORACLE_* secrets are not set; skipping deploy."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Deploy over SSH
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+      - name: Upload deploy files and deploy
         if: steps.check.outputs.skip != 'true'
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # On the VM this key is limited to scripts/deploy.sh (forced command),
-          # which receives the commit SHA as its only argument.
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$USER@$HOST" "${{ github.sha }}"
+          SSH=(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$USER@$HOST")
+
+          tar czf - docker-compose.yml docker-compose.oracle.yml scripts nginx/stockolm.conf.template \
+            | "${SSH[@]}" "rm -rf \"\$HOME/$APP_DIR/.incoming\" && mkdir -p \"\$HOME/$APP_DIR/.incoming\" && tar xzf - -C \"\$HOME/$APP_DIR/.incoming\""
+          "${SSH[@]}" "APP_DIR=\"\$HOME/$APP_DIR\" bash \"\$HOME/$APP_DIR/.incoming/scripts/deploy.sh\" ${{ github.sha }}"

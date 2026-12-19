@@ -32,7 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [backend, frontend, nginx]
+        # nginx is not built: on Oracle the shared proxy-nginx container is used.
+        service: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3

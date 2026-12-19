@@ -68,7 +68,6 @@ services:
   nginx:
     build:
       context: ./nginx
-    image: ghcr.io/thepackour/sublumen-stockolm-nginx:${IMAGE_TAG:-latest}
     container_name: nginx
     depends_on:
       - frontend

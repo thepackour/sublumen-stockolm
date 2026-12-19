@@ -1,7 +1,7 @@
 # Oracle Cloud override: HTTPS on nginx with Let's Encrypt certificates.
 #   docker compose -f docker-compose.yml -f docker-compose.oracle.yml pull
 #   docker compose -f docker-compose.yml -f docker-compose.oracle.yml up -d
-# See docs/deploy/oracle-cloud.md.
+# Setup steps: Oracle deployment guide (kept outside the repository).
 services:
   nginx:
     ports:

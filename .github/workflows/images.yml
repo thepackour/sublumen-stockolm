@@ -55,7 +55,7 @@ jobs:
 
   # Deploy to the Oracle VM after the images are pushed.
   # Skipped (with a notice) until the ORACLE_* secrets are set.
-  # Setup: docs/deploy/oracle-cloud.md, section 7.
+  # Setup: Oracle deployment guide (kept outside the repository), section 7.
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main'

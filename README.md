@@ -17,20 +17,12 @@ Stock-olm 서비스 통합 레포지토리입니다.
 
 | 카테고리 | 기술 |
 | --- | --- |
-| App | Expo (React Native) · Expo Push |
-| Frontend (웹) | Streamlit |
+| Frontend | Streamlit |
 | Backend | FastAPI |
 | AI Framework | LangGraph |
 | Database | PostgreSQL , Redis |
-| Cloud/Infra | Oracle Cloud (A1 ARM VM) · GHCR, 기존 AWS (EC2, RDS) |
+| Cloud/Infra | AWS (EC2, RDS) |
 | Architecture | Docker , Nginx |
-
-## 구성
-
-- `backend`: FastAPI API 서버 (화면 요청만 처리)
-- `worker`: 같은 이미지로 `python -m app.worker` 실행. 뉴스 수집, 장 마감 후 신호 계산, 푸시 발송을 맡는 유일한 스케줄러
-- `mobile`: Expo 앱 ([mobile/README.md](mobile/README.md))
-- 배포: [docs/deploy/oracle-cloud.md](docs/deploy/oracle-cloud.md)
 
 ### 기타
 

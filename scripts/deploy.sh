@@ -3,7 +3,7 @@
 # commit's images from GHCR, restart, and roll back if the API is unhealthy.
 #
 # Called by GitHub Actions through a forced SSH command (see
-# docs/deploy/oracle-cloud.md, section 7), or by hand:
+# the Oracle deployment guide, section 7), or by hand:
 #   /opt/stockolm/scripts/deploy.sh <commit-sha>
 set -euo pipefail
 

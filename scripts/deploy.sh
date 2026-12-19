@@ -55,8 +55,16 @@ update_shared_nginx() {
   local target="$NGINX_CONF_DIR/stockolm.conf"
   local backup="$target.bak"
   [[ -f "$target" ]] && cp "$target" "$backup"
-  sed "s/\${SERVER_NAME}/${SERVER_NAME:?SERVER_NAME is not set}/g" \
-    nginx/stockolm.conf.template > "$target.tmp"
+  local cert="/etc/letsencrypt/live/${SERVER_NAME:?SERVER_NAME is not set}/fullchain.pem"
+  if docker exec "$NGINX_CONTAINER" test -f "$cert"; then
+    sed "s/\${SERVER_NAME}/${SERVER_NAME}/g" nginx/stockolm.conf.template > "$target.tmp"
+  else
+    # No certificate yet: write only the port-80 block so certbot's webroot
+    # challenge works. Issue the certificate, then run this script again.
+    echo "==> no certificate for $SERVER_NAME yet; writing HTTP-only config" >&2
+    sed -n '1,/^# --- https/p' nginx/stockolm.conf.template \
+      | sed "s/\${SERVER_NAME}/${SERVER_NAME}/g" > "$target.tmp"
+  fi
   mv "$target.tmp" "$target"
   if docker exec "$NGINX_CONTAINER" nginx -t >/dev/null 2>&1; then
     docker exec "$NGINX_CONTAINER" nginx -s reload

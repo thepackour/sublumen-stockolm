@@ -1,0 +1,196 @@
+import { API_URL } from './config';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string,
+  ) {
+    super(message);
+  }
+}
+
+type Options = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  token?: string | null;
+  query?: Record<string, string | number | undefined>;
+};
+
+let onUnauthorized: (() => void) | null = null;
+
+/** Called by the auth provider so an expired token logs the user out. */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler;
+}
+
+export async function request<T>(path: string, options: Options = {}): Promise<T> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value !== undefined) params.append(key, String(value));
+  }
+  const url = `${API_URL}${path}${params.size ? `?${params}` : ''}`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new ApiError(0, '서버에 연결할 수 없습니다. 네트워크와 서버 주소를 확인해 주세요.');
+  }
+
+  const text = await response.text();
+  const data = text ? safeJson(text) : null;
+  if (!response.ok) {
+    if (response.status === 401 && options.token) onUnauthorized?.();
+    const body = (data && typeof data === 'object' ? data : {}) as {
+      message?: unknown;
+      code?: unknown;
+      detail?: unknown;
+    };
+    const message =
+      (typeof body.message === 'string' && body.message) ||
+      (body.detail !== undefined && '입력값을 확인해 주세요.') ||
+      `요청이 실패했습니다 (${response.status}).`;
+    const code = typeof body.code === 'string' ? body.code : undefined;
+    throw new ApiError(response.status, message, code);
+  }
+  return data as T;
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+// ---- types matching backend/app/api/v1 ----
+
+export type Side = 'BUY' | 'SELL';
+
+export type Signal = {
+  id: number;
+  strategy_config_id: number;
+  strategy_config_name: string | null;
+  symbol: string;
+  strategy: string;
+  side: Side;
+  signal_date: string;
+  close_price: number;
+  reason: string;
+  indicators: Record<string, number>;
+  status: string;
+  created_at: string;
+  notified_at: string | null;
+};
+
+export type StrategyConfig = {
+  id: number;
+  name: string;
+  strategy: string;
+  parameters: Record<string, number>;
+  symbols: string[];
+  enabled: boolean;
+  updated_at: string;
+};
+
+export type StrategyMeta = {
+  name: string;
+  display_name: string;
+  description: string;
+  default_parameters: Record<string, number>;
+};
+
+export type TradingStatus = {
+  worker_alive: boolean;
+  worker_last_heartbeat: string | null;
+  kill_switch: boolean;
+  automation_mode: string;
+};
+
+export type StockSearchItem = {
+  symbol: string;
+  name: string;
+  market: string;
+  is_domestic: boolean;
+  currency: string | null;
+};
+
+export type StockPrice = {
+  symbol: string;
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  change: number;
+};
+
+export type TechnicalAnalysisResult = {
+  symbol: string;
+  strategy: string;
+  strategy_display_name: string;
+  latest: { date: string; close: number; signal: 'BUY' | 'SELL' | 'HOLD'; reason: string };
+};
+
+export const api = {
+  login: (email: string, password: string, otp?: string) =>
+    request<{ access_token: string; expires_in: number }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: { email, password, otp: otp || undefined },
+    }),
+  me: (token: string) =>
+    request<{ id: number; name: string; email: string }>('/api/v1/auth/me', { token }),
+
+  registerDevice: (token: string, expoPushToken: string, platform: string, name?: string) =>
+    request('/api/v1/devices', {
+      method: 'POST',
+      token,
+      body: { expo_push_token: expoPushToken, platform, name },
+    }),
+  testPush: (token: string) =>
+    request<{ sent: number; failed: number }>('/api/v1/devices/test-push', {
+      method: 'POST',
+      token,
+    }),
+
+  status: (token: string) => request<TradingStatus>('/api/v1/trading/status', { token }),
+  setKillSwitch: (token: string, on: boolean) =>
+    request('/api/v1/trading/settings', { method: 'PATCH', token, body: { kill_switch: on } }),
+
+  signals: (token: string, limit = 50) =>
+    request<Signal[]>('/api/v1/signals', { token, query: { limit } }),
+
+  strategies: () => request<StrategyMeta[]>('/api/v1/technical-analysis/strategies'),
+  strategyConfigs: (token: string) =>
+    request<StrategyConfig[]>('/api/v1/strategy-configs', { token }),
+  createStrategyConfig: (
+    token: string,
+    body: { name: string; strategy: string; symbols: string[]; parameters?: Record<string, number> },
+  ) => request<StrategyConfig>('/api/v1/strategy-configs', { method: 'POST', token, body }),
+  updateStrategyConfig: (token: string, id: number, body: Partial<StrategyConfig>) =>
+    request<StrategyConfig>(`/api/v1/strategy-configs/${id}`, { method: 'PATCH', token, body }),
+  deleteStrategyConfig: (token: string, id: number) =>
+    request(`/api/v1/strategy-configs/${id}`, { method: 'DELETE', token }),
+
+  searchStocks: (query: string) =>
+    request<StockSearchItem[]>('/api/v1/stocks', { query: { query, limit: 10 } }),
+  stockPrice: (symbol: string) =>
+    request<StockPrice>(`/api/v1/stocks/${encodeURIComponent(symbol)}/price`),
+  analyze: (symbol: string, strategy: string) =>
+    request<TechnicalAnalysisResult>('/api/v1/technical-analysis', {
+      method: 'POST',
+      body: { symbol, strategy, include_history: false },
+    }),
+  chat: (question: string) =>
+    request<{ answer: string }>('/api/v1/chat', { method: 'POST', body: { question } }),
+};

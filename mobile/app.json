@@ -48,7 +48,7 @@
       "reactCompiler": true
     },
     "extra": {
-      "apiUrl": "https://stock-olm.sublumen.xyz"
+      "apiUrl": "https://api.stock-olm.sublumen.xyz"
     },
     "runtimeVersion": {
       "policy": "appVersion"

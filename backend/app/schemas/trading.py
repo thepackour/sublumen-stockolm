@@ -1,0 +1,166 @@
+"""Tables for signals, orders and the app (roadmap stages 0-1).
+
+Orders, fills and positions are created now so that the schema is stable,
+but nothing writes to them until the broker integration in stage 2.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Optional
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.schemas.database import Base, TimestampMixin, utc_now
+
+
+class StrategyConfig(Base, TimestampMixin):
+    """A strategy the worker evaluates every trading day for a list of symbols."""
+
+    __tablename__ = "strategy_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    strategy: Mapped[str] = mapped_column(String(50), nullable=False)
+    parameters: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    symbols: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class Signal(Base, TimestampMixin):
+    __tablename__ = "signals"
+    __table_args__ = (UniqueConstraint("dedup_key", name="uq_signals_dedup_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # "<strategy_config_id>:<symbol>:<signal_date>:<side>" - one signal per bar.
+    dedup_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    strategy_config_id: Mapped[int] = mapped_column(
+        ForeignKey("strategy_configs.id"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    strategy: Mapped[str] = mapped_column(String(50), nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)  # BUY / SELL
+    signal_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    close_price: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    indicators: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # NEW -> NOTIFIED (stage 1); APPROVED / REJECTED / EXPIRED (stage 2)
+    status: Mapped[str] = mapped_column(String(20), default="NEW", nullable=False)
+    notified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class Order(Base, TimestampMixin):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_orders_idempotency_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    signal_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("signals.id"), nullable=True
+    )
+    account_type: Mapped[str] = mapped_column(String(10), nullable=False)  # PAPER / LIVE
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    order_type: Mapped[str] = mapped_column(String(10), nullable=False)  # MARKET / LIMIT
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    limit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
+    broker_order_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class Fill(Base, TimestampMixin):
+    __tablename__ = "fills"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    fee: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    filled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class Position(Base, TimestampMixin):
+    __tablename__ = "positions"
+    __table_args__ = (
+        UniqueConstraint("account_type", "symbol", name="uq_positions_account_symbol"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    average_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+
+
+class RiskLimit(Base, TimestampMixin):
+    """One row per user. Only the kill switch is used before stage 2."""
+
+    __tablename__ = "risk_limits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), unique=True, nullable=False
+    )
+    # Emergency stop. When true, no signal is sent and (later) no order is placed.
+    kill_switch: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Roadmap stage the account runs at: SIGNAL_ONLY (1), APPROVAL (2),
+    # PAPER_AUTO (3), LIVE_AUTO (4).
+    automation_mode: Mapped[str] = mapped_column(
+        String(20), default="SIGNAL_ONLY", nullable=False
+    )
+    max_order_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    max_daily_loss: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    max_positions: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_weight_per_symbol: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    whitelist: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+
+
+class Device(Base, TimestampMixin):
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    expo_push_token: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    platform: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+    actor: Mapped[str] = mapped_column(String(50), nullable=False)  # user:<id> / worker
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    target: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeats"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

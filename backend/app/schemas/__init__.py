@@ -3,6 +3,18 @@ from app.schemas.database import Base, TimestampMixin, utc_now
 from app.schemas.news import News
 from app.schemas.news_embedding import NewsEmbedding
 from app.schemas.news_keyword import NewsKeyword
+from app.schemas.trading import (
+    AuditLog,
+    Device,
+    Fill,
+    Order,
+    Position,
+    RiskLimit,
+    Signal,
+    StrategyConfig,
+    WorkerHeartbeat,
+)
+from app.schemas.user import User
 
 __all__ = [
     "Base",
@@ -12,4 +24,14 @@ __all__ = [
     "News",
     "NewsEmbedding",
     "NewsKeyword",
+    "User",
+    "StrategyConfig",
+    "Signal",
+    "Order",
+    "Fill",
+    "Position",
+    "RiskLimit",
+    "Device",
+    "AuditLog",
+    "WorkerHeartbeat",
 ]

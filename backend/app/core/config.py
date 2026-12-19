@@ -23,5 +23,36 @@ class Settings:
         os.getenv("STOCK_CATALOG_CACHE_TTL_SECONDS", "86400")
     )
 
+    # Auth (single-user app). Generate JWT_SECRET with `openssl rand -hex 32`.
+    JWT_SECRET: str = os.getenv("JWT_SECRET", "")
+    JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", str(60 * 24 * 7)))
+    ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "")
+    ADMIN_NAME: str = os.getenv("ADMIN_NAME", "admin")
+    # bcrypt hash; create with `python -m app.scripts.hash_password`.
+    ADMIN_PASSWORD_HASH: str = os.getenv("ADMIN_PASSWORD_HASH", "")
+    # Optional TOTP (Google Authenticator etc.) secret for 2-step login.
+    ADMIN_TOTP_SECRET: str = os.getenv("ADMIN_TOTP_SECRET", "")
+
+    # Push notifications (Expo Push Service)
+    EXPO_PUSH_URL: str = os.getenv(
+        "EXPO_PUSH_URL", "https://exp.host/--/api/v2/push/send"
+    )
+    # Only needed when "enhanced push security" is on in the Expo project.
+    EXPO_ACCESS_TOKEN: str = os.getenv("EXPO_ACCESS_TOKEN", "")
+
+    # Worker
+    MARKET_TIMEZONE: str = os.getenv("MARKET_TIMEZONE", "Asia/Seoul")
+    # Daily-bar signals run after the KRX close (15:30 KST), Mon-Fri.
+    SIGNAL_JOB_HOUR: int = int(os.getenv("SIGNAL_JOB_HOUR", "16"))
+    SIGNAL_JOB_MINUTE: int = int(os.getenv("SIGNAL_JOB_MINUTE", "10"))
+
+    # Comma-separated browser origins allowed to call the API (web dev only;
+    # the native app does not need CORS).
+    CORS_ORIGINS: list[str] = [
+        origin.strip()
+        for origin in os.getenv("CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+
 
 settings = Settings()

@@ -6,6 +6,7 @@ from app.ai.tools import (
 )
 from app.ai.tools.news_tools import NewsTool
 from app.clients.dart_client import DartClient
+from app.clients.expo_push_client import ExpoPushClient
 from app.clients.fdr_client import FdrClient
 from app.services.stock_search_service import StockSearchService
 from app.clients.gemini_embedding import EmbeddingClient
@@ -23,6 +24,8 @@ from app.services.news_embedding_service import NewsEmbeddingService
 from app.services.news_query_service import NewsQueryService
 from app.services.stock_query_service import StockQueryService
 from app.services.backtest_service import BacktestService
+from app.services.notification_service import NotificationService
+from app.services.signal_service import SignalService
 from app.services.technical_analysis_service import TechnicalAnalysisService
 
 
@@ -45,6 +48,7 @@ class Container:
         )
         self.embedding_client = EmbeddingClient()
         self.fdr_client = FdrClient()
+        self.expo_push_client = ExpoPushClient()
         self.stock_search_service = StockSearchService(
             self.fdr_client,
             settings.STOCK_CATALOG_CACHE_TTL_SECONDS,
@@ -61,6 +65,11 @@ class Container:
         self.exchange_rate_service = ExchangeRateService(self.fdr_client)
         self.technical_analysis_service = TechnicalAnalysisService(self.fdr_client)
         self.backtest_service = BacktestService(self.technical_analysis_service)
+        self.notification_service = NotificationService(self.expo_push_client)
+        self.signal_service = SignalService(
+            self.technical_analysis_service,
+            self.notification_service,
+        )
         self.financial_statement_service = FinancialStatementService(
             self.dart_client,
             self.corp_info_repository,

@@ -41,22 +41,25 @@ def get_db():
 
 
 def init_db():
-    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name != "postgresql":
+        Base.metadata.create_all(bind=engine)
+        return
 
-    # ``create_all`` creates missing tables but does not alter tables that
-    # already exist.  These columns replaced the former stock relation, so
-    # add them for databases created by older versions of the application.
-    if engine.dialect.name == "postgresql":
-        with engine.begin() as connection:
-            connection.execute(text("""
-                ALTER TABLE news
-                ADD COLUMN IF NOT EXISTS stock_ticker VARCHAR(100)
-            """))
-            connection.execute(text("""
-                ALTER TABLE news
-                ADD COLUMN IF NOT EXISTS stock_name VARCHAR(100)
-            """))
-            connection.execute(text("""
-                ALTER TABLE news
-                ADD COLUMN IF NOT EXISTS flag INTEGER NOT NULL DEFAULT 0
-            """))
+    # backend and worker start together and both run this, so hold an
+    # advisory lock while creating the schema.
+    with engine.begin() as connection:
+        connection.execute(text("SELECT pg_advisory_xact_lock(724501)"))
+        # news_embedding uses pgvector's VECTOR type, which a fresh database
+        # does not have until the extension is created.
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        Base.metadata.create_all(bind=connection)
+
+        # ``create_all`` creates missing tables but does not alter tables that
+        # already exist.  These columns replaced the former stock relation, so
+        # add them for databases created by older versions of the application.
+        for column in (
+            "stock_ticker VARCHAR(100)",
+            "stock_name VARCHAR(100)",
+            "flag INTEGER NOT NULL DEFAULT 0",
+        ):
+            connection.execute(text(f"ALTER TABLE news ADD COLUMN IF NOT EXISTS {column}"))

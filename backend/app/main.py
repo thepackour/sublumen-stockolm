@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.container import container
 
@@ -10,28 +11,48 @@ from app.api.v1.technical_analysis import router as technical_analysis_router
 from app.api.v1.backtest import router as backtest_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.exchange_rate import router as exchange_rate_router
-from app.core.database import init_db
-from app.schedulers.news_collect_scheduler import start_scheduler, shutdown_scheduler, register_jobs
+from app.api.v1.auth import router as auth_router
+from app.api.v1.devices import router as devices_router
+from app.api.v1.strategy_configs import router as strategy_configs_router
+from app.api.v1.signals import router as signals_router
+from app.api.v1.trading import router as trading_router
+from app.api.v1.public import router as public_router
+from app.core.config import settings
+from app.core.database import SessionLocal, init_db
+from app.services.auth_service import ensure_admin_user
 
 from app.core.handlers import register_exception_handlers
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Scheduled jobs run in the separate worker process (app/worker.py).
     init_db()
+    with SessionLocal() as db:
+        ensure_admin_user(db)
     container.initialize()
-
-    register_jobs()
-    start_scheduler()
     try:
         yield
     finally:
         container.shutdown()
-        shutdown_scheduler()
 
 app = FastAPI(title="Sublumen Stockolm API", lifespan=lifespan)
 
 register_exception_handlers(app)
+
+if settings.CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_methods=["*"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+
+@app.get("/health", include_in_schema=False)
+def health():
+    return {"status": "ok"}
+
 
 app.include_router(stock_router)
 app.include_router(news_router)
@@ -39,3 +60,9 @@ app.include_router(technical_analysis_router)
 app.include_router(backtest_router)
 app.include_router(chat_router)
 app.include_router(exchange_rate_router)
+app.include_router(auth_router)
+app.include_router(devices_router)
+app.include_router(strategy_configs_router)
+app.include_router(signals_router)
+app.include_router(trading_router)
+app.include_router(public_router)

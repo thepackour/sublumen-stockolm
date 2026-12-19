@@ -1,8 +1,6 @@
-from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.base import BaseScheduler
 
 from app.container import container
-
-scheduler = BackgroundScheduler()
 
 
 def collect_news_job(priority: list[int]):
@@ -11,7 +9,7 @@ def collect_news_job(priority: list[int]):
         news_service.collect_news_with_priority(p)
 
 
-def register_jobs():
+def register_jobs(scheduler: BaseScheduler):
 
     scheduler.add_job(
         collect_news_job,
@@ -58,10 +56,3 @@ def register_jobs():
         replace_existing=True
     )
 
-
-def start_scheduler():
-    scheduler.start()
-
-
-def shutdown_scheduler():
-    scheduler.shutdown()

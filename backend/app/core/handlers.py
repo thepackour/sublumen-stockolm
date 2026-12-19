@@ -13,7 +13,7 @@ def register_exception_handlers(app: FastAPI):
         exc: ProjectException
     ):
         return JSONResponse(
-            status_code=exc.code,
+            status_code=exc.status,
             content={
                 "code": exc.code,
                 "message": exc.message,

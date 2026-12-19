@@ -18,3 +18,8 @@ pandas
 typing-extensions
 apscheduler>=3.11,<4
 bs4
+httpx
+PyJWT
+bcrypt
+pyotp
+tzdata

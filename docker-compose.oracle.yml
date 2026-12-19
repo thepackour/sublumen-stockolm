@@ -1,16 +1,38 @@
-# Oracle Cloud override: HTTPS on nginx with Let's Encrypt certificates.
-#   docker compose -f docker-compose.yml -f docker-compose.oracle.yml pull
+# Oracle VM override: run behind the VM's shared nginx container.
 #   docker compose -f docker-compose.yml -f docker-compose.oracle.yml up -d
-# Setup steps: Oracle deployment guide (kept outside the repository).
+#
+# - This project's own nginx is not started (profile "standalone-nginx").
+# - backend and frontend join the shared proxy network (PROXY_NETWORK, default "web")
+#   so the shared nginx reaches them as stockolm-backend:8000 and
+#   stockolm-frontend:8501. Site config: nginx/stockolm.conf.template.
+# - Container names get a "stockolm-" prefix so they cannot clash with other
+#   projects on the same VM.
 services:
   nginx:
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      SERVER_NAME: ${SERVER_NAME}
-    volumes:
-      - ./nginx/nginx.https.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./nginx/nginx.https.main.conf:/etc/nginx/nginx.conf:ro
-      - /etc/letsencrypt:/etc/letsencrypt:ro
-      - /var/www/certbot:/var/www/certbot:ro
+    profiles: ["standalone-nginx"]
+
+  backend:
+    container_name: stockolm-backend
+    networks:
+      - stockolm-net
+      - proxy
+
+  worker:
+    container_name: stockolm-worker
+
+  frontend:
+    container_name: stockolm-frontend
+    networks:
+      - stockolm-net
+      - proxy
+
+  postgres:
+    container_name: stockolm-postgres
+    # Other projects may already use 5432 on this VM; reach this DB with
+    # `docker compose exec postgres psql ...` instead of a host port.
+    ports: !reset []
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-web}

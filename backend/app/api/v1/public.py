@@ -6,8 +6,10 @@ the page is a track record, not a live feed to copy. Disabled unless
 PUBLIC_STATUS_ENABLED=true.
 """
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +23,11 @@ from app.services.signal_service import market_today
 from app.technical_analysis import list_strategies
 
 router = APIRouter(prefix="/api/v1/public", tags=["Public"])
+# The HTML page itself, served by the backend so any reverse proxy only
+# needs to forward /status here.
+page_router = APIRouter(tags=["Public"])
+
+STATUS_PAGE = Path(__file__).resolve().parents[2] / "static" / "status.html"
 
 
 def require_enabled():
@@ -64,3 +71,8 @@ def public_signals(
         }
         for signal in signals
     ]
+
+
+@page_router.get("/status", include_in_schema=False, dependencies=[Depends(require_enabled)])
+def status_page():
+    return FileResponse(STATUS_PAGE, media_type="text/html; charset=utf-8")

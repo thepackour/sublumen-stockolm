@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deploy one commit on the Oracle VM: update compose/nginx files, pull that
-# commit's images from GHCR, restart, and roll back if the API is unhealthy.
+# Deploy one commit on the Oracle VM: update compose files, pull that commit's
+# images from GHCR, restart, roll back if the API is unhealthy, and refresh
+# this site's config in the VM's shared nginx container.
 #
 # Called by GitHub Actions through a forced SSH command (see
 # the Oracle deployment guide, section 7), or by hand:
@@ -15,6 +16,7 @@ if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 cd "$APP_DIR"
+set -a; source ./.env; set +a
 exec 9>/tmp/stockolm-deploy.lock
 flock -n 9 || { echo "another deploy is running" >&2; exit 1; }
 
@@ -27,13 +29,13 @@ git fetch --quiet origin main
 git checkout --quiet --detach "$SHA"
 
 up() {
-  IMAGE_TAG="$1" "${COMPOSE[@]}" pull --quiet backend worker frontend nginx
+  IMAGE_TAG="$1" "${COMPOSE[@]}" pull --quiet
   IMAGE_TAG="$1" "${COMPOSE[@]}" up -d --remove-orphans
 }
 
 healthy() {
   for _ in $(seq 1 30); do
-    if docker compose exec -T backend python -c \
+    if "${COMPOSE[@]}" exec -T backend python -c \
       "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" \
       >/dev/null 2>&1; then
       return 0
@@ -43,8 +45,34 @@ healthy() {
   return 1
 }
 
+# Render nginx/stockolm.conf.template into the shared nginx's config folder
+# and reload it; restore the old file if the new config does not pass nginx -t.
+update_shared_nginx() {
+  if [[ -z "${NGINX_CONF_DIR:-}" || -z "${NGINX_CONTAINER:-}" ]]; then
+    echo "==> NGINX_CONF_DIR/NGINX_CONTAINER not set; leaving shared nginx config alone"
+    return 0
+  fi
+  local target="$NGINX_CONF_DIR/stockolm.conf"
+  local backup="$target.bak"
+  [[ -f "$target" ]] && cp "$target" "$backup"
+  sed "s/\${SERVER_NAME}/${SERVER_NAME:?SERVER_NAME is not set}/g" \
+    nginx/stockolm.conf.template > "$target.tmp"
+  mv "$target.tmp" "$target"
+  if docker exec "$NGINX_CONTAINER" nginx -t >/dev/null 2>&1; then
+    docker exec "$NGINX_CONTAINER" nginx -s reload
+    rm -f "$backup"
+    echo "==> shared nginx reloaded"
+  else
+    echo "==> new nginx config failed nginx -t; restoring the previous one" >&2
+    docker exec "$NGINX_CONTAINER" nginx -t || true
+    if [[ -f "$backup" ]]; then mv "$backup" "$target"; else rm -f "$target"; fi
+    return 1
+  fi
+}
+
 up "$SHA"
 if healthy; then
+  update_shared_nginx || echo "==> WARNING: app deployed but nginx config was not updated" >&2
   echo "$SHA" > .deployed_tag
   docker image prune -af --filter "until=168h" >/dev/null || true
   echo "==> deployed $SHA"

@@ -1,7 +1,24 @@
+x-backend: &backend-base
+  build:
+    context: ./backend
+  image: ghcr.io/thepackour/sublumen-stockolm-backend:${IMAGE_TAG:-latest}
+  restart: unless-stopped
+  env_file:
+    - ./backend/.env
+  environment:
+    ENV: docker
+    TZ: Asia/Seoul
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - stockolm-net
+
 services:
   frontend:
     build:
       context: ./frontend
+    image: ghcr.io/thepackour/sublumen-stockolm-frontend:${IMAGE_TAG:-latest}
     container_name: frontend
     restart: unless-stopped
     env_file:
@@ -9,22 +26,22 @@ services:
     networks:
       - stockolm-net
 
+  # API only: answers app/web requests and never runs scheduled jobs.
   backend:
-    build:
-      context: ./backend
+    <<: *backend-base
     container_name: backend
-    restart: unless-stopped
-    env_file:
-      - ./backend/.env
-    # volumes:
-    #   - ./backend:/app
-    environment:
-      ENV: docker
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - stockolm-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # The single process that runs schedules (news, daily signals, heartbeat)
+  # and sends push notifications. Keep exactly one replica.
+  worker:
+    <<: *backend-base
+    container_name: worker
+    command: ["python", "-m", "app.worker"]
 
   postgres:
     image: pgvector/pgvector:pg17
@@ -34,8 +51,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Seoul
+    # Reachable only from this machine (e.g. an SSH tunnel), never from outside.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -49,6 +68,7 @@ services:
   nginx:
     build:
       context: ./nginx
+    image: ghcr.io/thepackour/sublumen-stockolm-nginx:${IMAGE_TAG:-latest}
     container_name: nginx
     depends_on:
       - frontend

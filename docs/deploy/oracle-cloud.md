@@ -35,7 +35,20 @@ curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker $USER && newgrp docker
 
 sudo mkdir -p /opt/stockolm && sudo chown $USER /opt/stockolm
-git clone https://github.com/thepackour/sublumen-stockolm /opt/stockolm
+```
+
+저장소가 비공개라 VM이 코드를 받으려면 읽기 전용 Deploy key가 필요합니다.
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/github_deploy -C "stockolm-vm"
+cat ~/.ssh/github_deploy.pub
+# GitHub 저장소 → Settings → Deploy keys → Add deploy key 에 붙여 넣기 (Allow write access는 끄기)
+cat >> ~/.ssh/config <<'CFG'
+Host github.com
+  IdentityFile ~/.ssh/github_deploy
+  IdentitiesOnly yes
+CFG
+git clone git@github.com:thepackour/sublumen-stockolm.git /opt/stockolm
 cd /opt/stockolm
 ```
 
@@ -93,8 +106,8 @@ $COMPOSE ps
 curl -s https://stock-olm.sublumen.xyz/api/v1/auth/me   # 401이 나오면 정상(로그인 필요)
 ```
 
-업데이트는 `main` 머지 후 Actions가 끝나면 같은 `pull && up -d`를 다시 실행합니다.
-특정 버전으로 되돌리려면 `.env`의 `IMAGE_TAG`를 커밋 SHA로 바꿉니다.
+7번의 자동 배포를 설정하면 이후 업데이트는 `main`에 머지하는 것만으로 끝납니다.
+손으로 배포하거나 특정 커밋으로 되돌릴 때는 `scripts/deploy.sh <커밋 SHA>`를 실행합니다.
 
 ## 6. 백업
 
@@ -106,7 +119,44 @@ crontab -e
 # 15 3 * * * /opt/stockolm/scripts/backup_postgres.sh >> /var/log/stockolm-backup.log 2>&1
 ```
 
-## 7. AWS에서 데이터 옮기기 (선택)
+## 7. main 머지 시 자동 배포
+
+`main`에 머지되면 GitHub Actions가 테스트 → 이미지 빌드(GHCR) → VM 배포를 차례로 합니다.
+배포는 VM의 `scripts/deploy.sh`가 맡습니다. 해당 커밋으로 코드를 맞추고 그 커밋의 이미지를 받아
+재시작한 뒤, API가 2분 30초 안에 응답하지 않으면 직전 버전으로 되돌립니다.
+아래 Secret이 없으면 배포 단계만 건너뛰고 빌드는 그대로 됩니다.
+
+**1) 배포 전용 SSH 키 만들기** (내 PC에서)
+
+```bash
+ssh-keygen -t ed25519 -N "" -f stockolm_actions -C "github-actions-deploy"
+```
+
+**2) VM에 공개키 등록, 배포 스크립트만 실행하도록 제한**
+
+`~/.ssh/authorized_keys`에 한 줄로 추가합니다. 이 키로는 셸을 열 수 없고 배포 스크립트만 돌릴 수 있습니다.
+
+```
+command="/opt/stockolm/scripts/deploy.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAA... github-actions-deploy
+```
+
+**3) GitHub Secret 4개 추가** (저장소 → Settings → Secrets and variables → Actions)
+
+| 이름 | 값 |
+| --- | --- |
+| `ORACLE_HOST` | VM 공인 IP 또는 도메인 |
+| `ORACLE_USER` | VM 사용자 (Ubuntu 이미지는 `ubuntu`) |
+| `ORACLE_SSH_KEY` | 1)에서 만든 개인키 `stockolm_actions` 파일 내용 전체 |
+| `ORACLE_SSH_KNOWN_HOSTS` | 내 PC에서 `ssh-keyscan -t ed25519 <VM IP>` 결과 한 줄 |
+
+`ORACLE_SSH_KNOWN_HOSTS`는 Actions가 진짜 내 VM에 접속하는지 확인하는 데 씁니다.
+Oracle 보안 목록에서 22번 포트를 내 IP로만 열어 두었다면, GitHub Actions에서도 접속할 수 있게
+22번을 열어야 합니다 (키 기반 접속만 허용되므로 비밀번호 로그인은 꺼 두세요: `PasswordAuthentication no`).
+
+**4) 확인**: 아무 변경이나 `main`에 머지한 뒤 Actions의 `deploy` 단계 로그와
+`cat /opt/stockolm/.deployed_tag`가 그 커밋 SHA인지 봅니다.
+
+## 8. AWS에서 데이터 옮기기 (선택)
 
 ```bash
 # AWS 쪽
@@ -115,7 +165,7 @@ pg_dump "$OLD_DB_URL" --no-owner | gzip > stockolm.sql.gz
 gunzip -c stockolm.sql.gz | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ```
 
-## 8. 관문 확인 (0단계 → 1단계)
+## 9. 관문 확인 (0단계 → 1단계)
 
 - [ ] 기존 기능(종목 검색, 차트, 뉴스, 백테스트, AI 채팅)이 Oracle 주소에서 그대로 동작
 - [ ] `docker compose logs worker`에 뉴스 수집 작업이 한 번씩만 찍힘

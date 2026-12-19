@@ -16,6 +16,7 @@ from app.api.v1.devices import router as devices_router
 from app.api.v1.strategy_configs import router as strategy_configs_router
 from app.api.v1.signals import router as signals_router
 from app.api.v1.trading import router as trading_router
+from app.api.v1.public import page_router as public_page_router
 from app.api.v1.public import router as public_router
 from app.core.config import settings
 from app.core.database import SessionLocal, init_db
@@ -66,3 +67,4 @@ app.include_router(strategy_configs_router)
 app.include_router(signals_router)
 app.include_router(trading_router)
 app.include_router(public_router)
+app.include_router(public_page_router)

@@ -365,6 +365,7 @@ def test_signal_list_is_scoped_to_user(client, session_factory, signal_service, 
 def public_client(client):
     from app.api.v1 import public
     client.app.include_router(public.router)
+    client.app.include_router(public.page_router)
     return client
 
 
@@ -372,6 +373,15 @@ def test_public_endpoints_are_off_by_default(public_client, monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", False)
     assert public_client.get("/api/v1/public/status").status_code == 404
     assert public_client.get("/api/v1/public/signals").status_code == 404
+    assert public_client.get("/status").status_code == 404
+
+
+def test_public_page_is_served_when_enabled(public_client, monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", True)
+    page = public_client.get("/status")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert "/api/v1/public/status" in page.text
 
 
 def test_public_signals_are_delayed_and_minimal(

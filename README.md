@@ -17,11 +17,11 @@ Stock-olm 서비스 통합 레포지토리입니다.
 
 | 카테고리 | 기술 |
 | --- | --- |
-| Frontend | Streamlit |
+| Frontend | Expo (React Native) 앱, 공개 대시보드 (HTML) |
 | Backend | FastAPI |
 | AI Framework | LangGraph |
 | Database | PostgreSQL , Redis |
-| Cloud/Infra | AWS (EC2, RDS) |
+| Cloud/Infra | Oracle Cloud (Docker Compose), GitHub Actions + GHCR |
 | Architecture | Docker , Nginx |
 
 ### 기타

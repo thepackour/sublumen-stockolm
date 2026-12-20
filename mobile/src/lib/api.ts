@@ -114,7 +114,81 @@ export type TradingStatus = {
   worker_last_heartbeat: string | null;
   kill_switch: boolean;
   automation_mode: string;
+  broker_connected?: boolean;
+  broker_synced_at?: string | null;
+  pending_approvals?: number;
 };
+
+export type AutomationMode = 'SIGNAL_ONLY' | 'APPROVAL';
+
+export type RiskLimits = {
+  max_order_amount: number | null;
+  max_positions: number | null;
+  max_weight_per_symbol: number | null;
+  max_daily_loss: number | null;
+};
+
+export type TradingSettings = RiskLimits & {
+  kill_switch: boolean;
+  automation_mode: string;
+  whitelist: string[];
+  effective: RiskLimits & { max_order_amount: number; max_positions: number; max_weight_per_symbol: number };
+};
+
+export type RiskCheck = { name: string; passed: boolean; detail: string };
+
+export type OrderStatus =
+  | 'PROPOSED'
+  | 'APPROVED'
+  | 'SUBMITTING'
+  | 'SUBMITTED'
+  | 'FILLED'
+  | 'PARTIAL'
+  | 'UNFILLED'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'VETOED'
+  | 'FAILED'
+  | 'UNKNOWN';
+
+export type Order = {
+  id: number;
+  signal_id: number | null;
+  account_type: string;
+  symbol: string;
+  side: Side;
+  order_type: string;
+  quantity: number;
+  estimated_price: number | null;
+  estimated_amount: number;
+  status: OrderStatus;
+  reason: string | null;
+  veto_reason: string | null;
+  risk_checks: RiskCheck[];
+  expires_at: string | null;
+  approved_at: string | null;
+  submitted_at: string | null;
+  broker_order_id: string | null;
+  filled_quantity: number;
+  average_fill_price: number | null;
+  error_message: string | null;
+  created_at: string;
+};
+
+export type Account =
+  | { connected: false; account_type: string; positions: [] }
+  | {
+      connected: true;
+      account_type: string;
+      cash: number;
+      settled_cash: number;
+      stock_value: number;
+      total_value: number;
+      profit_loss: number;
+      asset_change: number;
+      synced_at: string;
+      positions: { symbol: string; quantity: number; average_price: number }[];
+    };
 
 export type StockSearchItem = {
   symbol: string;
@@ -166,6 +240,21 @@ export const api = {
   status: (token: string) => request<TradingStatus>('/api/v1/trading/status', { token }),
   setKillSwitch: (token: string, on: boolean) =>
     request('/api/v1/trading/settings', { method: 'PATCH', token, body: { kill_switch: on } }),
+
+  tradingSettings: (token: string) =>
+    request<TradingSettings>('/api/v1/trading/settings', { token }),
+  updateTradingSettings: (
+    token: string,
+    body: Partial<RiskLimits> & { automation_mode?: AutomationMode; whitelist?: string[] },
+  ) => request<TradingSettings>('/api/v1/trading/settings', { method: 'PATCH', token, body }),
+
+  orders: (token: string, scope: 'open' | 'all' = 'all', limit = 50) =>
+    request<Order[]>('/api/v1/orders', { token, query: { scope, limit } }),
+  approveOrder: (token: string, id: number) =>
+    request<Order>(`/api/v1/orders/${id}/approve`, { method: 'POST', token }),
+  rejectOrder: (token: string, id: number) =>
+    request<Order>(`/api/v1/orders/${id}/reject`, { method: 'POST', token }),
+  account: (token: string) => request<Account>('/api/v1/account', { token }),
 
   signals: (token: string, limit = 50) =>
     request<Signal[]>('/api/v1/signals', { token, query: { limit } }),

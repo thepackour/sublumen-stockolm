@@ -39,12 +39,13 @@ function Gate() {
     if (token) void registerForPush(token);
   }, [token]);
 
-  // Tapping a signal notification opens the signal inbox.
+  // Tapping a notification opens the signal inbox or the orders screen.
   useEffect(() => {
     if (!token || Platform.OS === 'web') return;
     const openFrom = (response: Notifications.NotificationResponse | null) => {
       const data = response?.notification.request.content.data as { type?: string } | undefined;
       if (data?.type === 'signal') router.navigate('/signals');
+      if (data?.type === 'order') router.navigate('/orders');
     };
     openFrom(Notifications.getLastNotificationResponse());
     const subscription = Notifications.addNotificationResponseReceivedListener(openFrom);

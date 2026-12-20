@@ -25,6 +25,10 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>신호함</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="bell" src={explore} renderingMode="template" />
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="orders">
+        <NativeTabs.Trigger.Label>주문</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="checkmark.seal" src={explore} renderingMode="template" />
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="strategies">
         <NativeTabs.Trigger.Label>전략</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="slider.horizontal.3" src={explore} renderingMode="template" />

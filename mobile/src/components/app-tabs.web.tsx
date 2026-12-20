@@ -19,6 +19,9 @@ export default function AppTabs() {
           <TabTrigger name="signals" href="/signals" asChild>
             <TabButton>신호함</TabButton>
           </TabTrigger>
+          <TabTrigger name="orders" href="/orders" asChild>
+            <TabButton>주문</TabButton>
+          </TabTrigger>
           <TabTrigger name="strategies" href="/strategies" asChild>
             <TabButton>전략</TabButton>
           </TabTrigger>

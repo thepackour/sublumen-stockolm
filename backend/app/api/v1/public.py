@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
-from app.schemas.trading import RiskLimit, Signal
+from app.schemas.trading import RiskLimit, Signal, StrategyConfig
 from app.services.signal_service import market_today
 from app.technical_analysis import list_strategies
 
@@ -73,6 +73,24 @@ def public_signals(
     ]
 
 
+@router.get("/strategies", dependencies=[Depends(require_enabled)])
+def public_strategies(db: Session = Depends(get_db)):
+    """Strategies the worker runs: names and symbols, never parameters."""
+    meta = {item["name"]: item for item in list_strategies()}
+    configs = db.scalars(select(StrategyConfig).order_by(StrategyConfig.id)).all()
+    return [
+        {
+            "name": config.name,
+            "strategy": meta.get(config.strategy, {}).get("display_name", config.strategy),
+            "description": meta.get(config.strategy, {}).get("description", ""),
+            "symbols": list(config.symbols or []),
+            "enabled": config.enabled,
+        }
+        for config in configs
+    ]
+
+
+@page_router.get("/", include_in_schema=False, dependencies=[Depends(require_enabled)])
 @page_router.get("/status", include_in_schema=False, dependencies=[Depends(require_enabled)])
 def status_page():
     return FileResponse(STATUS_PAGE, media_type="text/html; charset=utf-8")

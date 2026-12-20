@@ -6,19 +6,38 @@
 <meta name="robots" content="noindex">
 <title>Stock-olm 운영 현황</title>
 <style>
-  :root { color-scheme: light dark; --muted: #60646c; --card: #f0f0f3; --buy: #d93025; --sell: #1a73e8; }
-  @media (prefers-color-scheme: dark) { :root { --muted: #b0b4ba; --card: #212225; } }
+  :root { color-scheme: light dark; --muted: #60646c; --card: #f0f0f3; --line: rgba(128,128,128,.25);
+          --buy: #d93025; --sell: #1a73e8; --ok: #1e8e3e; --chip: #e2e3e8; }
+  @media (prefers-color-scheme: dark) { :root { --muted: #b0b4ba; --card: #212225; --chip: #33353a; } }
+  * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-         margin: 0 auto; max-width: 720px; padding: 24px 16px 48px; line-height: 1.5; }
+         margin: 0 auto; max-width: 860px; padding: 24px 16px 48px; line-height: 1.5; }
   h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
   .muted { color: var(--muted); font-size: 14px; }
   .card { background: var(--card); border-radius: 14px; padding: 16px; margin-top: 16px; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+  .tile { background: var(--card); border-radius: 14px; padding: 14px 16px; }
+  .tile b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .strategy { border-top: 1px solid var(--line); padding: 12px 0; }
+  .strategy:first-of-type { border-top: 0; }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 10px;
+          margin: 4px 4px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  .toolbar button { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 999px;
+                    padding: 4px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: var(--chip); font-weight: 700; }
+  .toolbar input { flex: 1; min-width: 140px; border: 1px solid var(--line); background: transparent; color: inherit;
+                   border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
+  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; }
-  td:first-child { white-space: nowrap; }
+  td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .badge { color: #fff; border-radius: 6px; padding: 1px 8px; font-weight: 700; white-space: nowrap; }
+  dl { margin: 0; font-size: 14px; }
+  dt { font-weight: 700; margin-top: 8px; }
+  dd { margin: 0; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -30,14 +49,46 @@
     <div id="mode" class="muted"></div>
   </div>
 
+  <div class="tiles">
+    <div class="tile"><span class="muted">운영 중인 전략</span><b id="t-strategies">-</b></div>
+    <div class="tile"><span class="muted">지켜보는 종목</span><b id="t-symbols">-</b></div>
+    <div class="tile"><span class="muted">최근 30일 매수 신호</span><b id="t-buy">-</b></div>
+    <div class="tile"><span class="muted">최근 30일 매도 신호</span><b id="t-sell">-</b></div>
+  </div>
+
   <div class="card">
-    <strong>지난 신호</strong>
+    <h2>전략</h2>
+    <div class="muted">매일 장 마감 뒤(평일 16:10) 아래 전략으로 종목을 확인합니다. 세부 설정값은 공개하지 않습니다.</div>
+    <div id="strategies"></div>
+    <div id="no-strategies" class="muted" hidden>아직 등록된 전략이 없습니다.</div>
+  </div>
+
+  <div class="card">
+    <h2>지난 신호</h2>
     <div id="delay" class="muted"></div>
+    <div class="toolbar" role="group" aria-label="신호 거르기">
+      <button type="button" data-side="" aria-pressed="true">전체</button>
+      <button type="button" data-side="BUY" aria-pressed="false">매수</button>
+      <button type="button" data-side="SELL" aria-pressed="false">매도</button>
+      <input id="symbol" type="search" placeholder="종목 코드로 찾기 (예: 005930)" aria-label="종목 코드">
+    </div>
     <table>
       <thead><tr><th>날짜</th><th>종목</th><th>구분</th><th>전략 · 이유</th></tr></thead>
       <tbody id="signals"></tbody>
     </table>
-    <div id="empty" class="muted" hidden>아직 공개된 신호가 없습니다.</div>
+    <div id="empty" class="muted" hidden>조건에 맞는 신호가 없습니다.</div>
+  </div>
+
+  <div class="card">
+    <h2>처음 보는 분께</h2>
+    <dl>
+      <dt>신호</dt>
+      <dd>전략의 조건이 맞은 날, "사 볼 만하다(매수)" 또는 "팔 때가 됐다(매도)"고 알려 주는 기록입니다. 실제 주문과는 다릅니다.</dd>
+      <dt>운영 단계</dt>
+      <dd>지금은 신호를 알림으로만 받고, 주문은 사람이 직접 판단합니다. 모의투자로 충분히 검증한 뒤에만 자동 주문으로 넘어갑니다.</dd>
+      <dt>공개 지연</dt>
+      <dd>신호는 며칠 늦게 공개됩니다. 실시간으로 따라 사고팔기 위한 페이지가 아니라 기록을 보여 주는 페이지입니다.</dd>
+    </dl>
   </div>
 
 <script>
@@ -47,6 +98,8 @@
     PAPER_AUTO: "모의투자 자동",
     LIVE_AUTO: "실전 소액 자동",
   };
+  const state = { signals: [], side: "", symbol: "" };
+  const $ = (id) => document.getElementById(id);
   const el = (tag, text, style) => {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -58,29 +111,42 @@
     if (!response.ok) throw new Error(String(response.status));
     return response.json();
   }
-  async function load() {
-    const health = document.getElementById("health");
-    try {
-      const status = await getJson("/api/v1/public/status");
-      health.replaceChildren();
-      const ok = status.worker_alive && !status.paused;
-      const dot = el("span", "", { background: ok ? "#1e8e3e" : "#d93025" });
-      dot.className = "dot";
-      health.append(dot, el("span", status.paused ? "일시 정지 중" : status.worker_alive ? "서버 정상" : "서버 응답 없음"));
-      if (status.worker_last_heartbeat) {
-        health.append(el("span", " · 마지막 확인 " + new Date(status.worker_last_heartbeat).toLocaleString("ko-KR")));
+
+  function renderStrategies(items) {
+    const box = $("strategies");
+    box.replaceChildren();
+    $("no-strategies").hidden = items.length > 0;
+    const active = items.filter((item) => item.enabled);
+    $("t-strategies").textContent = String(active.length);
+    $("t-symbols").textContent = String(new Set(active.flatMap((item) => item.symbols)).size);
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "strategy";
+      const title = el("div", item.name);
+      title.style.fontWeight = "700";
+      title.append(el("span", " · " + item.strategy + (item.enabled ? "" : " (쉬는 중)"), {
+        fontWeight: "400", color: "var(--muted)",
+      }));
+      row.append(title);
+      if (item.description) row.append(el("div", item.description, { color: "var(--muted)", fontSize: "14px" }));
+      const chips = document.createElement("div");
+      for (const symbol of item.symbols) {
+        const chip = el("span", symbol);
+        chip.className = "chip";
+        chips.append(chip);
       }
-      document.getElementById("mode").textContent = "운영 단계: " + (MODE[status.automation_mode] || status.automation_mode);
-      document.getElementById("delay").textContent =
-        "신호는 " + status.signal_delay_days + "일 뒤에 공개됩니다.";
-    } catch (error) {
-      health.textContent = error.message === "404" ? "공개 페이지가 꺼져 있습니다." : "현황을 불러오지 못했습니다.";
-      return;
+      row.append(chips);
+      box.append(row);
     }
-    const rows = await getJson("/api/v1/public/signals?limit=50").catch(() => []);
-    const body = document.getElementById("signals");
+  }
+
+  function renderSignals() {
+    const body = $("signals");
     body.replaceChildren();
-    document.getElementById("empty").hidden = rows.length > 0;
+    const query = state.symbol.trim();
+    const rows = state.signals.filter((row) =>
+      (!state.side || row.side === state.side) && (!query || row.symbol.includes(query)));
+    $("empty").hidden = rows.length > 0;
     for (const row of rows) {
       const tr = document.createElement("tr");
       const side = el("span", row.side === "BUY" ? "매수" : "매도", {
@@ -90,11 +156,63 @@
       const sideCell = document.createElement("td");
       sideCell.append(side);
       const why = document.createElement("td");
-      why.append(el("div", row.strategy), el("div", row.reason, { color: "var(--muted)" }));
+      why.append(el("div", row.strategy), el("div", row.reason || "", { color: "var(--muted)" }));
       tr.append(el("td", row.signal_date), el("td", row.symbol), sideCell, why);
       body.append(tr);
     }
   }
+
+  function countRecent(signals) {
+    const since = new Date();
+    since.setDate(since.getDate() - 30);
+    const from = since.toISOString().slice(0, 10);
+    const recent = signals.filter((row) => row.signal_date >= from);
+    $("t-buy").textContent = String(recent.filter((row) => row.side === "BUY").length);
+    $("t-sell").textContent = String(recent.filter((row) => row.side === "SELL").length);
+  }
+
+  async function load() {
+    const health = $("health");
+    try {
+      const status = await getJson("/api/v1/public/status");
+      health.replaceChildren();
+      const ok = status.worker_alive && !status.paused;
+      const dot = el("span", "", { background: ok ? "var(--ok)" : "var(--buy)" });
+      dot.className = "dot";
+      health.append(dot, el("span", status.paused ? "일시 정지 중" : status.worker_alive ? "서버 정상" : "서버 응답 없음"));
+      if (status.worker_last_heartbeat) {
+        health.append(el("span", " · 마지막 확인 " + new Date(status.worker_last_heartbeat).toLocaleString("ko-KR")));
+      }
+      $("mode").textContent = "운영 단계: " + (MODE[status.automation_mode] || status.automation_mode);
+      $("delay").textContent = "신호는 " + status.signal_delay_days + "일 뒤에 공개됩니다. 최근 100건까지 보여 줍니다.";
+    } catch (error) {
+      health.textContent = error.message === "404" ? "공개 페이지가 꺼져 있습니다." : "현황을 불러오지 못했습니다.";
+      return;
+    }
+    const [strategies, signals] = await Promise.all([
+      getJson("/api/v1/public/strategies").catch(() => []),
+      getJson("/api/v1/public/signals?limit=100").catch(() => []),
+    ]);
+    renderStrategies(strategies);
+    state.signals = signals;
+    countRecent(signals);
+    renderSignals();
+  }
+
+  for (const button of document.querySelectorAll(".toolbar button")) {
+    button.addEventListener("click", () => {
+      state.side = button.dataset.side;
+      for (const other of document.querySelectorAll(".toolbar button")) {
+        other.setAttribute("aria-pressed", String(other === button));
+      }
+      renderSignals();
+    });
+  }
+  $("symbol").addEventListener("input", (event) => {
+    state.symbol = event.target.value;
+    renderSignals();
+  });
+
   load();
   setInterval(load, 60000);
 </script>

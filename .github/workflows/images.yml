@@ -33,7 +33,7 @@ jobs:
     strategy:
       matrix:
         # nginx is not built: on Oracle the shared proxy-nginx container is used.
-        service: [backend, frontend]
+        service: [backend]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3

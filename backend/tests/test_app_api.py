@@ -373,6 +373,7 @@ def test_public_endpoints_are_off_by_default(public_client, monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", False)
     assert public_client.get("/api/v1/public/status").status_code == 404
     assert public_client.get("/api/v1/public/signals").status_code == 404
+    assert public_client.get("/api/v1/public/strategies").status_code == 404
     assert public_client.get("/status").status_code == 404
 
 
@@ -382,6 +383,7 @@ def test_public_page_is_served_when_enabled(public_client, monkeypatch):
     assert page.status_code == 200
     assert page.headers["content-type"].startswith("text/html")
     assert "/api/v1/public/status" in page.text
+    assert public_client.get("/").text == page.text
 
 
 def test_public_signals_are_delayed_and_minimal(
@@ -408,3 +410,12 @@ def test_public_signals_are_delayed_and_minimal(
     status = public_client.get("/api/v1/public/status").json()
     assert status["paused"] is False
     assert "kill_switch" not in status and "whitelist" not in status
+
+
+def test_public_strategies_hide_parameters(public_client, session_factory, monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", True)
+    _add_config(session_factory)
+    items = public_client.get("/api/v1/public/strategies").json()
+    assert len(items) == 1
+    assert set(items[0]) == {"name", "strategy", "description", "symbols", "enabled"}
+    assert items[0]["strategy"] == "이동평균 교차"

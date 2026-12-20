@@ -148,6 +148,23 @@ export type StockOverview = {
   news: { title: string; summary: string | null; url: string | null; published_at: string | null }[];
 };
 
+export type CandleInterval = 'day' | 'week' | 'month';
+
+export type Candle = {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  ma5: number | null;
+  ma20: number | null;
+  ma60: number | null;
+  bb_upper: number | null;
+  bb_lower: number | null;
+  rsi: number | null;
+};
+
 export type AnalysisTone = 'good' | 'neutral' | 'bad';
 
 export type AnalysisCardData = {
@@ -220,6 +237,12 @@ export const api = {
     request<StockSearchItem[]>('/api/v1/stocks', { token, query: { query, limit: 10 } }),
   stockOverview: (token: string, symbol: string) =>
     request<StockOverview>(`/api/v1/stocks/${encodeURIComponent(symbol)}/overview`, { token }),
+
+  candles: (token: string, symbol: string, interval: CandleInterval) =>
+    request<{ symbol: string; interval: CandleInterval; candles: Candle[] }>(
+      `/api/v1/stocks/${encodeURIComponent(symbol)}/candles`,
+      { token, query: { interval } },
+    ),
 
   analyses: (token: string, symbol?: string) =>
     request<StockAnalysis[]>('/api/v1/analyses', { token, query: { symbol } }),

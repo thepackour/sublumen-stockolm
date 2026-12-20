@@ -360,7 +360,7 @@ function PriceCard({ overview }: { overview: StockOverview }) {
           주가를 불러오지 못했습니다.
         </ThemedText>
       )}
-      <PriceChart points={overview.chart} />
+      <PriceChart symbol={overview.symbol} />
     </Card>
   );
 }

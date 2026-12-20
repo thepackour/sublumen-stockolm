@@ -135,6 +135,19 @@ def test_overview_has_chart_financials_and_news(overview):
     assert data["news"][0]["title"] == "삼성전자 실적 & 전망"
 
 
+def test_candles_resample_and_carry_indicators(overview):
+    day = overview.candles("005930", "day")["candles"]
+    week = overview.candles("005930", "week")["candles"]
+    month = overview.candles("005930", "month")["candles"]
+    assert len(day) == 120 and day[0]["ma60"] is not None and day[-1]["rsi"] is not None
+    assert all(c["low"] <= c["close"] <= c["high"] for c in day)
+    assert 50 < len(week) <= 104 and len(month) <= 72
+    assert week[-1]["close"] == day[-1]["close"]
+    assert month[0]["ma5"] is None  # not enough months for the first ones
+    with pytest.raises(Exception):
+        overview.candles("005930", "hour")
+
+
 def test_valid_until_is_next_weekday_close():
     friday_evening = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)  # 18:00 KST Fri
     assert next_valid_until(friday_evening) == datetime(2026, 12, 21, 7, 0, tzinfo=timezone.utc)

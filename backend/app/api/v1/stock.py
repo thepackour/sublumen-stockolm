@@ -37,6 +37,12 @@ def get_stock_overview(symbol: str):
     return container.stock_overview_service.overview(symbol)
 
 
+@router.get("/{symbol}/candles")
+def get_stock_candles(symbol: str, interval: str = Query(default="day", pattern="^(day|week|month)$")):
+    """Daily, weekly or monthly candles with moving averages, Bollinger bands and RSI."""
+    return container.stock_overview_service.candles(symbol, interval)
+
+
 @router.get("/{symbol}/history")
 @router.get("/{symbol}/prices", include_in_schema=False)
 def get_stock_prices(

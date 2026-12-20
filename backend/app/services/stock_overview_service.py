@@ -8,12 +8,33 @@ import html
 import re
 from datetime import date, datetime, timedelta
 
+import pandas as pd
+
+from app.core.error_code import ErrorCode
+from app.core.exceptions import ProjectException
 from app.core.logger import logger
+from app.technical_analysis.indicators import (
+    bollinger_bands,
+    relative_strength_index,
+    simple_moving_average,
+)
 
 # DART account names shown in the app, in display order.
 KEY_ACCOUNTS = ("매출액", "영업이익", "당기순이익", "자산총계", "부채총계", "자본총계")
 
 _TAG = re.compile(r"<[^>]+>")
+
+# interval -> (pandas resample rule or None, calendar days of history to load, candles returned)
+INTERVALS = {
+    "day": (None, 400, 120),
+    "week": ("W-FRI", 365 * 4, 104),
+    "month": ("ME", 365 * 12, 72),
+}
+MA_WINDOWS = (5, 20, 60)
+
+
+def _num(value) -> float | None:
+    return None if pd.isna(value) else round(float(value), 4)
 
 
 def _amount(value) -> float | None:
@@ -92,6 +113,59 @@ class StockOverviewService:
                 "period_low": min(closes),
             }
         return {"latest": latest, "chart": chart}
+
+    def candles(self, symbol: str, interval: str = "day") -> dict:
+        """OHLCV candles with indicators for the app's chart.
+
+        Indicators are computed on the whole loaded history, then the last
+        candles are returned, so the first visible values are not blank.
+        """
+        if interval not in INTERVALS:
+            raise ProjectException(ErrorCode.STOCK400_1)
+        rule, history_days, count = INTERVALS[interval]
+        start = (datetime.now() - timedelta(days=history_days)).strftime("%Y-%m-%d")
+        try:
+            frame = self.fdr_client.get_stock_price(symbol, start)
+        except Exception as exc:
+            raise ProjectException(ErrorCode.STOCK404_1) from exc
+        if frame is None or frame.empty or "Close" not in frame:
+            raise ProjectException(ErrorCode.STOCK404_1)
+
+        frame = frame.dropna(subset=["Close"]).copy()
+        for column in ("Open", "High", "Low"):
+            if column not in frame:
+                frame[column] = frame["Close"]
+            # Trading-halt days come with 0 or blank prices; draw them flat.
+            frame[column] = frame[column].where(frame[column] > 0, frame["Close"])
+        if "Volume" not in frame:
+            frame["Volume"] = 0
+        frame = frame[["Open", "High", "Low", "Close", "Volume"]]
+        if rule:
+            frame = frame.resample(rule).agg(
+                {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+            ).dropna(subset=["Close"])
+
+        close = frame["Close"]
+        for window in MA_WINDOWS:
+            frame[f"ma{window}"] = simple_moving_average(close, window)
+        _, frame["bb_upper"], frame["bb_lower"] = bollinger_bands(close)
+        frame["rsi"] = relative_strength_index(close)
+
+        rows = []
+        for index, row in frame.tail(count).iterrows():
+            rows.append({
+                "date": index.date().isoformat(),
+                "open": _num(row["Open"]),
+                "high": _num(row["High"]),
+                "low": _num(row["Low"]),
+                "close": _num(row["Close"]),
+                "volume": int(row["Volume"]) if not pd.isna(row["Volume"]) else 0,
+                **{f"ma{w}": _num(row[f"ma{w}"]) for w in MA_WINDOWS},
+                "bb_upper": _num(row["bb_upper"]),
+                "bb_lower": _num(row["bb_lower"]),
+                "rsi": _num(row["rsi"]),
+            })
+        return {"symbol": symbol, "interval": interval, "candles": rows}
 
     # ---- financials ------------------------------------------------------
 

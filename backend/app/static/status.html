@@ -4,52 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#F1F5FB">
+<meta name="theme-color" content="#17171C">
 <title>Stock-olm 신호 기록</title>
-<script>
-  // Apply the saved theme before first paint (no flash).
-  try {
-    const saved = localStorage.getItem("theme");
-    if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
-  } catch (_) {}
-</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-  /* Design: toss-clean-ux skill (.claude/skills/toss-clean-ux) — dual theme,
+  /* Design: toss-clean-ux skill (.claude/skills/toss-clean-ux), dark only,
      shadowless surfaces, hairlines, concentric radii, single focus ring.
      Buy = red, sell = blue (Korean market convention), always with a text label. */
   :root {
-    color-scheme: light;
-    --surface-recessed: #E8EFFA;
-    --surface-canvas: #F1F5FB;
-    --surface-elevated: #F9FBFF;
-    --surface-field: #ECF2FA;
-    --surface-tint-hover: rgba(2, 32, 71, 0.08);
-    --border-hairline: rgba(0, 27, 55, 0.10);
-    --color-primary: #3182F6;
-    --color-primary-text: #1B64DA;
-    --color-primary-soft: #E2EEFF;
-    --color-focus-ring: #3182F6;
-    --text-primary: #191F28;
-    --text-secondary: #4E5968;
-    --text-muted: #64707D;
-    --status-success-fg: #158453;
-    --status-success-bg: #E6F6EE;
-    --status-danger-fg: #C83242;
-    --status-danger-bg: #FDEEEF;
-    --status-warn-fg: #9A5B00;
-    --status-warn-bg: #FFF3DC;
-    --buy-fg: #C83242;  --buy-bg: #FDEEEF;
-    --sell-fg: #1B64DA; --sell-bg: #E2EEFF;
-  }
-  [data-theme="dark"] {
     color-scheme: dark;
     --surface-recessed: #101013;
     --surface-canvas: #17171C;
     --surface-elevated: #202027;
     --surface-field: #2C2C35;
     --surface-tint-hover: rgba(217, 217, 255, 0.11);
+    --surface-tint-subtle: rgba(209, 209, 253, 0.06);
     --border-hairline: rgba(222, 222, 255, 0.14);
+    --border-strong: rgba(222, 222, 255, 0.26);
     --color-primary: #3485FA;
     --color-primary-text: #61B0FF;
     --color-primary-soft: #202C4D;
@@ -65,29 +36,23 @@
     --status-warn-bg: rgba(245, 181, 68, 0.14);
     --buy-fg: #FF7187;  --buy-bg: rgba(223, 58, 69, 0.16);
     --sell-fg: #61B0FF; --sell-bg: #202C4D;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      color-scheme: dark;
-      --surface-recessed: #101013; --surface-canvas: #17171C; --surface-elevated: #202027; --surface-field: #2C2C35;
-      --surface-tint-hover: rgba(217, 217, 255, 0.11); --border-hairline: rgba(222, 222, 255, 0.14);
-      --color-primary: #3485FA; --color-primary-text: #61B0FF; --color-primary-soft: #202C4D; --color-focus-ring: #449BFF;
-      --text-primary: #F2F4F8; --text-secondary: #C3C3C6; --text-muted: #9E9EA4;
-      --status-success-fg: #57C28D; --status-success-bg: rgba(21, 196, 126, 0.14);
-      --status-danger-fg: #FF7187; --status-danger-bg: rgba(223, 58, 69, 0.16);
-      --status-warn-fg: #F5B544; --status-warn-bg: rgba(245, 181, 68, 0.14);
-      --buy-fg: #FF7187; --buy-bg: rgba(223, 58, 69, 0.16);
-      --sell-fg: #61B0FF; --sell-bg: #202C4D;
-    }
+    --ease: cubic-bezier(.2, .8, .2, 1);
   }
 
   * { box-sizing: border-box; }
-  html { background: var(--surface-canvas); scrollbar-gutter: stable; -webkit-tap-highlight-color: transparent; }
+  html {
+    -webkit-tap-highlight-color: transparent; min-height: 100%;
+    background:
+      radial-gradient(900px 520px at 10% -12%, rgba(52, 133, 250, 0.32), transparent 62%),
+      radial-gradient(760px 460px at 100% 0%, rgba(140, 92, 255, 0.24), transparent 62%),
+      linear-gradient(180deg, #1A1A22 0%, var(--surface-canvas) 520px);
+    background-color: var(--surface-canvas);
+  }
   body {
     margin: 0 auto; max-width: 720px; min-height: 100dvh;
     padding: 24px 20px 56px;
     font: 16px/1.6 "Pretendard Variable", Pretendard, system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-    letter-spacing: 0; color: var(--text-primary); background: var(--surface-canvas);
+    letter-spacing: 0; color: var(--text-primary); background: transparent;
     -webkit-font-smoothing: antialiased;
   }
   .num { font-variant-numeric: tabular-nums; }
@@ -96,24 +61,24 @@
   input { outline: none; }
   input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .wordmark { font-size: 17px; font-weight: 700; }
-  .icon-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px;
-              background: transparent; color: var(--text-secondary); cursor: pointer; transition: background-color .12s; }
-  @media (hover: hover) and (pointer: fine) { .icon-btn:hover { background: var(--surface-tint-hover); } }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 28px; }
+  .wordmark { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em;
+              background: linear-gradient(90deg, #F2F4F8 0%, #8FC2FF 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
-  .hero { padding: 40px 0 32px; }
-  .badge { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px;
-           font-size: 14px; font-weight: 600; }
-  .badge.ok { color: var(--status-success-fg); background: var(--status-success-bg); }
-  .badge.warn { color: var(--status-warn-fg); background: var(--status-warn-bg); }
-  .badge.down { color: var(--status-danger-fg); background: var(--status-danger-bg); }
-  .badge.loading { color: var(--text-muted); background: var(--surface-field); }
-  h1 { margin: 14px 0 6px; font-size: 32px; line-height: 1.3; font-weight: 700; letter-spacing: -0.02em; }
-  .lead { margin: 0; color: var(--text-secondary); font-size: 16px; }
+  .status { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px 0 12px;
+            border-radius: 12px; font-size: 15px; font-weight: 700; background: var(--surface-field);
+            color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-hairline); }
+  .status .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+  .status.ok { color: var(--status-success-fg); background: var(--status-success-bg); }
+  .status.ok .dot { animation: breathe 2.4s ease-in-out infinite; }
+  .status.warn { color: var(--status-warn-fg); background: var(--status-warn-bg); }
+  .status.down { color: var(--status-danger-fg); background: var(--status-danger-bg); }
+  @keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(87, 194, 141, .55); } 50% { box-shadow: 0 0 0 6px rgba(87, 194, 141, 0); } }
 
-  .panel { background: var(--surface-elevated); border-radius: 20px; padding: 8px 20px 12px;
-           box-shadow: inset 0 0 0 1px var(--border-hairline); }
+  .panel { border-radius: 20px; padding: 8px 20px 12px;
+           background: linear-gradient(180deg, rgba(42, 42, 52, 0.92) 0%, rgba(32, 32, 39, 0.92) 100%);
+           box-shadow: inset 0 0 0 1px var(--border-hairline);
+           transition: box-shadow .2s var(--ease); }
   .panel + .panel, .section-gap { margin-top: 16px; }
   .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0 12px; }
   h2 { margin: 0; font-size: 18px; font-weight: 700; }
@@ -132,8 +97,11 @@
   .field input::placeholder { color: var(--text-muted); }
 
   .list { list-style: none; margin: 0; padding: 0; }
-  .row { display: flex; gap: 14px; align-items: flex-start; padding: 16px 0; }
-  .row + .row { box-shadow: inset 0 1px 0 var(--border-hairline); }
+  .list { margin: 0 -12px; }
+  .row { position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 16px 12px; border-radius: 14px;
+         transition: background-color .15s var(--ease), transform .15s var(--ease); }
+  .row + .row::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: var(--border-hairline);
+                        transition: opacity .15s; }
   .side { flex: none; display: inline-grid; place-items: center; min-width: 48px; height: 28px; padding: 0 8px;
           border-radius: 8px; font-size: 14px; font-weight: 700; }
   .side.buy { color: var(--buy-fg); background: var(--buy-bg); }
@@ -144,11 +112,12 @@
   .date { color: var(--text-muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .reason { margin-top: 2px; color: var(--text-secondary); font-size: 15px; }
   .empty { padding: 32px 0; text-align: center; color: var(--text-muted); font-size: 15px; }
-  .more { display: block; width: 100%; height: 48px; margin: 4px 0 4px; border: 0; border-radius: 14px;
+  .more { transition: background-color .15s var(--ease), transform .1s var(--ease); display: block; width: 100%; height: 48px; margin: 4px 0 4px; border: 0; border-radius: 14px;
           background: var(--surface-tint-hover); color: var(--text-primary); font: 600 15px inherit; font-family: inherit; cursor: pointer; }
 
-  .strategy { padding: 16px 0; }
-  .strategy + .strategy { box-shadow: inset 0 1px 0 var(--border-hairline); }
+  #strategies { margin: 0 -12px; }
+  .strategy { position: relative; padding: 16px 12px; border-radius: 14px; transition: background-color .15s var(--ease); }
+  .strategy + .strategy::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: var(--border-hairline); }
   .strategy-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .strategy-name { font-size: 16px; font-weight: 700; }
   .pill { height: 24px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 8px; font-size: 14px;
@@ -156,37 +125,41 @@
   .pill.paused { color: var(--text-muted); }
   .strategy-desc { margin: 4px 0 0; color: var(--text-secondary); font-size: 15px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .chip { height: 28px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px;
+  .chip { transition: background-color .15s var(--ease), color .15s var(--ease), transform .15s var(--ease);
+          height: 28px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px;
           background: var(--color-primary-soft); color: var(--color-primary-text); font-size: 14px; font-weight: 600;
           font-variant-numeric: tabular-nums; }
 
+  .segmented button:active, .more:active { transform: scale(.97); }
+  @media (hover: hover) and (pointer: fine) {
+    .panel:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .row:hover, .strategy:hover { background: var(--surface-tint-subtle); }
+    .row:hover { transform: translateX(2px); }
+    .row:hover::before, .row:hover + .row::before, .strategy:hover::before, .strategy:hover + .strategy::before { opacity: 0; }
+    .row:hover .symbol { color: var(--color-primary-text); }
+    .segmented button:hover:not([aria-pressed="true"]) { color: var(--text-primary); background: var(--surface-tint-subtle); }
+    .field:hover { background: #32323C; }
+    .chip:hover { background: var(--color-primary); color: #F4F7FC; transform: translateY(-1px); }
+    .more:hover { background: rgba(217, 217, 255, 0.16); }
+  }
+  .symbol { transition: color .15s var(--ease); }
+  .field { transition: background-color .15s var(--ease), box-shadow .15s var(--ease); }
   footer { margin-top: 40px; color: var(--text-muted); font-size: 14px; }
   footer p { margin: 0 0 6px; }
 
   @media (min-width: 720px) {
     body { padding-top: 32px; }
-    .hero { padding: 56px 0 40px; }
-    h1 { font-size: 40px; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-  @supports (corner-shape: squircle) { .panel, .segmented, .segmented button, .field, .badge, .side, .chip, .more { corner-shape: squircle; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  @supports (corner-shape: squircle) { .panel, .segmented, .segmented button, .field, .status, .side, .chip, .more { corner-shape: squircle; } }
 </style>
 </head>
 <body>
   <div class="topbar">
-    <span class="wordmark">Stock-olm</span>
-    <button class="icon-btn" id="theme" type="button" aria-label="화면 테마 바꾸기">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
-      </svg>
-    </button>
+    <h1 class="wordmark">Stock-olm</h1>
+    <span class="status" id="health" role="status"><span class="dot"></span><span class="status-text">확인 중</span></span>
   </div>
 
-  <header class="hero">
-    <span class="badge loading" id="health" role="status">확인 중</span>
-    <h1 id="headline">신호 기록</h1>
-    <p class="lead" id="lead">장 마감 뒤 전략이 낸 매수·매도 신호예요.</p>
-  </header>
 
   <main>
     <section class="panel" aria-labelledby="signals-title">
@@ -223,12 +196,6 @@
   </footer>
 
 <script>
-  const MODE = {
-    SIGNAL_ONLY: "신호만 알리고, 주문은 사람이 직접 해요.",
-    APPROVAL: "앱에서 승인한 주문만 넣어요.",
-    PAPER_AUTO: "모의투자 계좌에서 자동으로 주문해요.",
-    LIVE_AUTO: "실전 계좌에서 소액으로 자동 주문해요.",
-  };
   const PAGE = 20;
   const state = { signals: [], side: "", symbol: "", shown: PAGE };
   const $ = (id) => document.getElementById(id);
@@ -244,12 +211,10 @@
     return response.json();
   }
 
-  function setHealth(kind, badge, headline, lead) {
+  function setHealth(kind, text) {
     const node = $("health");
-    node.className = "badge " + kind;
-    node.textContent = badge;
-    $("headline").textContent = headline;
-    if (lead) $("lead").textContent = lead;
+    node.className = "status " + kind;
+    node.querySelector(".status-text").textContent = text;
   }
 
   function renderStrategies(items) {
@@ -295,14 +260,12 @@
   async function load() {
     try {
       const status = await getJson("/api/v1/public/status");
-      const mode = MODE[status.automation_mode] || "";
-      if (status.paused) setHealth("warn", "일시 정지", "지금은 잠시 쉬고 있어요", "새 신호를 내지 않아요.");
-      else if (status.worker_alive) setHealth("ok", "정상 운영", "정상적으로 돌아가고 있어요", mode);
-      else setHealth("down", "응답 없음", "서버가 응답하지 않아요", "곧 다시 확인할게요.");
+      if (status.paused) setHealth("warn", "일시 정지");
+      else if (status.worker_alive) setHealth("ok", "정상 운영");
+      else setHealth("down", "응답 없음");
       $("delay").textContent = `신호는 ${status.signal_delay_days}일 늦게 공개돼요.`;
     } catch (error) {
-      if (error.message === "404") setHealth("down", "비공개", "지금은 공개하지 않아요", " ");
-      else setHealth("down", "연결 실패", "정보를 불러오지 못했어요", "잠시 뒤 다시 시도할게요.");
+      setHealth("down", error.message === "404" ? "비공개" : "연결 실패");
       return;
     }
     const [strategies, signals] = await Promise.all([
@@ -333,15 +296,6 @@
     state.shown += PAGE;
     renderSignals();
   });
-  $("theme").addEventListener("click", () => {
-    const root = document.documentElement;
-    const dark = root.dataset.theme ? root.dataset.theme === "dark"
-      : matchMedia("(prefers-color-scheme: dark)").matches;
-    root.dataset.theme = dark ? "light" : "dark";
-    try { localStorage.setItem("theme", root.dataset.theme); } catch (_) {}
-    document.querySelector('meta[name="theme-color"]').content = dark ? "#F1F5FB" : "#17171C";
-  });
-
   load();
   setInterval(load, 60000);
 </script>

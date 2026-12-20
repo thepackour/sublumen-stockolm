@@ -297,7 +297,7 @@ function SavedGrid({
       <Card>
         <ThemedText type="smallBold">아직 분석한 종목이 없어요</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          종목을 검색한 뒤 심층 분석을 누르면, 분석 에이전트가 차트·재무·뉴스를 모아 정리해 드려요.
+          종목을 검색한 뒤 분석 버튼을 누르면, 분석 에이전트가 차트·재무·뉴스를 모아 정리해 드려요.
         </ThemedText>
       </Card>
     );
@@ -439,7 +439,7 @@ function DeepAnalysis({
       {analysis?.status === 'FAILED' && (
         <ErrorText message="지난 분석을 끝내지 못했습니다. 다시 시도해 주세요." />
       )}
-      <Button title="심층 분석" onPress={onStart} loading={starting} />
+      <Button title="분석" onPress={onStart} loading={starting} />
       <ThemedText type="small" themeColor="textSecondary">
         분석 에이전트가 차트·재무·뉴스를 함께 보고 정리해요. 1~2분 걸리고, 끝나면 알림을 보내요.
       </ThemedText>

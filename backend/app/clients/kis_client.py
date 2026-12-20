@@ -27,6 +27,8 @@ TR_PRICE = "FHKST01010100"
 
 # Responses that mean the token is no longer accepted: issue a new one once.
 _TOKEN_ERRORS = {"EGW00121", "EGW00123"}
+# 초당 거래건수 초과: the paper server allows only about one call per second.
+_RATE_LIMITED = "EGW00201"
 
 
 class KisError(Exception):
@@ -115,7 +117,7 @@ class KisClient:
         load_token: Callable[[], StoredToken | None] = lambda: None,
         save_token: Callable[[StoredToken], None] = lambda token: None,
         http_client: httpx.Client | None = None,
-        min_interval: float = 0.6,
+        min_interval: float = 1.1,
         sleep: Callable[[float], None] = time.sleep,
     ):
         if not app_key or not app_secret:
@@ -177,11 +179,12 @@ class KisClient:
 
     def _call(self, method: str, path: str, tr_id: str, params: dict) -> dict:
         with self._lock:
-            for attempt in (1, 2):
+            renewed = False
+            for attempt in range(4):
                 self._throttle()
                 headers = {
                     "content-type": "application/json; charset=utf-8",
-                    "authorization": f"Bearer {self._access_token(force_new=attempt == 2)}",
+                    "authorization": f"Bearer {self._access_token(force_new=renewed)}",
                     "appkey": self.app_key,
                     "appsecret": self.app_secret,
                     "tr_id": tr_id,
@@ -197,14 +200,19 @@ class KisClient:
                     raise KisUncertainError(f"KIS 응답 없음: {exc}") from exc
                 body = _json(response)
                 code = body.get("msg_cd")
-                if code in _TOKEN_ERRORS and attempt == 1:
+                if code in _TOKEN_ERRORS and not renewed:
+                    renewed = True
+                    continue
+                if code == _RATE_LIMITED and attempt < 3:
+                    # Refused before processing, so even an order is safe to retry.
+                    self._sleep(1.5)
                     continue
                 if response.status_code >= 500 and "rt_cd" not in body:
                     raise KisUncertainError(f"KIS 서버 오류 {response.status_code}")
                 if body.get("rt_cd") != "0":
                     raise KisError(body.get("msg1") or f"HTTP {response.status_code}", code)
                 return body
-        raise KisError("토큰을 다시 받아도 거절되었습니다.")
+        raise KisError("여러 번 다시 시도했지만 거절되었습니다.", code)
 
     # ---- API ------------------------------------------------------------------
 

@@ -61,6 +61,7 @@ class KisServer:
         self.calls: list[httpx.Request] = []
         self.tokens_issued = 0
         self.reject_token_once = False
+        self.rate_limit_once = False
         self.fail_network = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -72,6 +73,11 @@ class KisServer:
             self.tokens_issued += 1
             return httpx.Response(200, json={
                 "access_token": f"tok{self.tokens_issued}", "expires_in": 86400,
+            })
+        if self.rate_limit_once:
+            self.rate_limit_once = False
+            return httpx.Response(500, json={
+                "rt_cd": "1", "msg_cd": "EGW00201", "msg1": "초당 거래건수를 초과하였습니다.",
             })
         if self.reject_token_once:
             self.reject_token_once = False
@@ -117,6 +123,7 @@ def make_kis(server: KisServer, store: dict | None = None) -> KisClient:
         save_token=lambda token: store.__setitem__("token", token),
         http_client=httpx.Client(transport=httpx.MockTransport(server)),
         min_interval=0,
+        sleep=lambda seconds: None,
     )
 
 
@@ -152,6 +159,15 @@ def test_kis_renews_token_once_when_rejected():
     server.reject_token_once = True
     assert kis.current_price("005930") == 71500
     assert server.tokens_issued == 2
+
+
+def test_kis_retries_when_rate_limited():
+    server = KisServer()
+    kis = make_kis(server)
+    kis.balance()
+    server.rate_limit_once = True
+    assert kis.place_market_order("005930", "BUY", 1).broker_order_id == "0000012345"
+    assert server.tokens_issued == 1
 
 
 def test_kis_balance_order_and_fills_parse():

@@ -57,8 +57,8 @@ class Settings:
     KIS_PAPER_URL: str = os.getenv(
         "KIS_PAPER_URL", "https://openapivts.koreainvestment.com:29443"
     )
-    # Paper API allows about 2 calls per second.
-    KIS_MIN_INTERVAL_SECONDS: float = float(os.getenv("KIS_MIN_INTERVAL_SECONDS", "0.6"))
+    # The paper API refuses calls closer than about 1 second (EGW00201).
+    KIS_MIN_INTERVAL_SECONDS: float = float(os.getenv("KIS_MIN_INTERVAL_SECONDS", "1.1"))
 
     # Defaults the risk manager uses while a limit is not set in the app.
     DEFAULT_MAX_ORDER_AMOUNT: float = float(os.getenv("DEFAULT_MAX_ORDER_AMOUNT", "1000000"))

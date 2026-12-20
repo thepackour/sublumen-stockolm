@@ -11,10 +11,12 @@ import {
   type StockSearchItem,
   type TechnicalAnalysisResult,
 } from '@/lib/api';
+import { useToken } from '@/lib/auth';
 
 const STRATEGIES = ['sma_crossover', 'rsi_rebound', 'bollinger_rebound'];
 
 export default function AnalysisScreen() {
+  const token = useToken();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<StockSearchItem[]>([]);
   const [selected, setSelected] = useState<StockSearchItem | null>(null);
@@ -39,15 +41,15 @@ export default function AnalysisScreen() {
 
   const search = () =>
     run('search', async () => {
-      setResults(await api.searchStocks(query.trim()));
+      setResults(await api.searchStocks(token, query.trim()));
     });
 
   const open = (stock: StockSearchItem) =>
     run('detail', async () => {
       setSelected(stock);
       setResults([]);
-      setPrice(await api.stockPrice(stock.symbol));
-      const settled = await Promise.allSettled(STRATEGIES.map((s) => api.analyze(stock.symbol, s)));
+      setPrice(await api.stockPrice(token, stock.symbol));
+      const settled = await Promise.allSettled(STRATEGIES.map((s) => api.analyze(token, stock.symbol, s)));
       setAnalyses(
         settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])),
       );
@@ -55,7 +57,7 @@ export default function AnalysisScreen() {
 
   const ask = () =>
     run('chat', async () => {
-      setAnswer((await api.chat(question.trim())).answer);
+      setAnswer((await api.chat(token, question.trim())).answer);
     });
 
   return (

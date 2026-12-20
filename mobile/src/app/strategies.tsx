@@ -27,7 +27,7 @@ export default function StrategiesScreen() {
     try {
       const [nextConfigs, nextMetas] = await Promise.all([
         api.strategyConfigs(token),
-        api.strategies(),
+        api.strategies(token),
       ]);
       setConfigs(nextConfigs);
       setMetas(nextMetas);

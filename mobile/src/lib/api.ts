@@ -170,7 +170,8 @@ export const api = {
   signals: (token: string, limit = 50) =>
     request<Signal[]>('/api/v1/signals', { token, query: { limit } }),
 
-  strategies: () => request<StrategyMeta[]>('/api/v1/technical-analysis/strategies'),
+  strategies: (token: string) =>
+    request<StrategyMeta[]>('/api/v1/technical-analysis/strategies', { token }),
   strategyConfigs: (token: string) =>
     request<StrategyConfig[]>('/api/v1/strategy-configs', { token }),
   createStrategyConfig: (
@@ -182,15 +183,16 @@ export const api = {
   deleteStrategyConfig: (token: string, id: number) =>
     request(`/api/v1/strategy-configs/${id}`, { method: 'DELETE', token }),
 
-  searchStocks: (query: string) =>
-    request<StockSearchItem[]>('/api/v1/stocks', { query: { query, limit: 10 } }),
-  stockPrice: (symbol: string) =>
-    request<StockPrice>(`/api/v1/stocks/${encodeURIComponent(symbol)}/price`),
-  analyze: (symbol: string, strategy: string) =>
+  searchStocks: (token: string, query: string) =>
+    request<StockSearchItem[]>('/api/v1/stocks', { token, query: { query, limit: 10 } }),
+  stockPrice: (token: string, symbol: string) =>
+    request<StockPrice>(`/api/v1/stocks/${encodeURIComponent(symbol)}/price`, { token }),
+  analyze: (token: string, symbol: string, strategy: string) =>
     request<TechnicalAnalysisResult>('/api/v1/technical-analysis', {
       method: 'POST',
+      token,
       body: { symbol, strategy, include_history: false },
     }),
-  chat: (question: string) =>
-    request<{ answer: string }>('/api/v1/chat', { method: 'POST', body: { question } }),
+  chat: (token: string, question: string) =>
+    request<{ answer: string }>('/api/v1/chat', { method: 'POST', token, body: { question } }),
 };

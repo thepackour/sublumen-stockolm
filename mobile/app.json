@@ -2,7 +2,7 @@
   "expo": {
     "name": "Stock-olm",
     "slug": "stockolm",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "stockolm",
@@ -19,7 +19,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "xyz.sublumen.stockolm"
+      "package": "xyz.sublumen.stockolm",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "single",

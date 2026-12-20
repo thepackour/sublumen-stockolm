@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "733263082726",
+    "project_id": "stockolm-8394a",
+    "storage_bucket": "stockolm-8394a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:733263082726:android:53f7e0585d017facb67727",
+        "android_client_info": {
+          "package_name": "xyz.sublumen.stockolm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAwoY_jmSbvyUAnDZGJ7appvTlQP3P5ADU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

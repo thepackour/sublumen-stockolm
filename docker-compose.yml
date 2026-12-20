@@ -27,10 +27,17 @@ services:
 
   # The single process that runs schedules (news, daily signals, heartbeat)
   # and sends push notifications. Keep exactly one replica.
+  # It is also the only container with the broker (KIS) keys, so only it can
+  # send orders. backend/kis.env is optional: without it the worker just
+  # skips the broker jobs.
   worker:
     <<: *backend-base
     container_name: worker
     command: ["python", "-m", "app.worker"]
+    env_file:
+      - ./backend/.env
+      - path: ./backend/kis.env
+        required: false
 
   postgres:
     image: pgvector/pgvector:pg17

@@ -68,7 +68,8 @@ def next_weekday(day: date) -> date:
 
 
 def proposal_expiry(signal_date: date) -> datetime:
-    return datetime.combine(next_weekday(signal_date), EXPIRY_TIME, tzinfo=market_tz())
+    local = datetime.combine(next_weekday(signal_date), EXPIRY_TIME, tzinfo=market_tz())
+    return local.astimezone(timezone.utc)  # stored in UTC (SQLite drops tzinfo)
 
 
 def risk_for(db: Session, user_id: int) -> RiskLimit:
@@ -139,7 +140,10 @@ class OrderService:
         self._broker_factory = broker_factory
         self._broker: KisClient | None = None
         self.notifications = notifications
-        self.clock = clock
+        self._clock = clock
+
+    def clock(self) -> datetime:
+        return self._clock().astimezone(timezone.utc)
 
     @property
     def broker(self) -> KisClient | None:

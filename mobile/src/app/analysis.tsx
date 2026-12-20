@@ -229,9 +229,7 @@ export default function AnalysisScreen() {
             </View>
           </View>
 
-          {busy === 'stock' && !overview && <ActivityIndicator color={Colors.dark.accent} />}
-
-          {overview && <PriceCard overview={overview} />}
+          <PriceCard symbol={stock.symbol} overview={overview} />
 
           <DeepAnalysis
             key={analysis?.id ?? 'none'}
@@ -340,11 +338,11 @@ function SavedGrid({
   );
 }
 
-function PriceCard({ overview }: { overview: StockOverview }) {
-  const latest = overview.latest;
+function PriceCard({ symbol, overview }: { symbol: string; overview: StockOverview | null }) {
+  const latest = overview?.latest;
   return (
     <Card>
-      {latest ? (
+      {!overview ? null : latest ? (
         <View style={styles.priceRow}>
           <ThemedText type="subtitle">{formatNumber(latest.close, 2)}</ThemedText>
           <ThemedText type="smallBold" style={{ color: latest.change >= 0 ? BUY_COLOR : SELL_COLOR }}>
@@ -360,7 +358,7 @@ function PriceCard({ overview }: { overview: StockOverview }) {
           주가를 불러오지 못했습니다.
         </ThemedText>
       )}
-      <PriceChart symbol={overview.symbol} />
+      <PriceChart symbol={symbol} />
     </Card>
   );
 }

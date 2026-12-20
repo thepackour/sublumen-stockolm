@@ -209,3 +209,20 @@ def test_follow_up_chat_uses_the_analysis(client, llm):
 
 def test_analysis_needs_login(client):
     assert client.get("/api/v1/analyses").status_code == 401
+
+
+def test_slow_part_does_not_hold_up_the_overview():
+    import time
+
+    class SlowFinancials:
+        def get_key_financial_accounts(self, *args):
+            time.sleep(2)
+            return {"items": []}
+
+    service = StockOverviewService(
+        FakeSearch(), FakeFdr(), SlowFinancials(), FakeNewsRepo(), FakeNewsClient(), part_timeout=0.3
+    )
+    started = time.monotonic()
+    data = service.overview("005930")
+    assert time.monotonic() - started < 1.5
+    assert data["financials"] is None and data["chart"] and data["news"]

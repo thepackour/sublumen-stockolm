@@ -1,3 +1,5 @@
+import threading
+
 from app.ai.tools import (
     BacktestTool,
     FinancialStatementTool,
@@ -12,6 +14,7 @@ from app.services.stock_search_service import StockSearchService
 from app.clients.gemini_embedding import EmbeddingClient
 from app.clients.news_client import NewsClient
 from app.core.config import settings
+from app.core.logger import logger
 from app.core.database import SessionLocal
 from app.repositories.news_keyword_repository import NewsKeywordRepository
 from app.repositories.corp_info_repository import CorpInfoRepository
@@ -135,7 +138,21 @@ class Container:
 
     def initialize(self):
         # self.news_keyword_repository.initialize()
-        pass
+        # Loading the stock list (KRX + NASDAQ) takes a while, and so does the
+        # DART company list on a fresh database. Do both in the background at
+        # startup so the first search or stock page is not the one that waits.
+        threading.Thread(target=self._warm_up, daemon=True, name="warm-up").start()
+
+    def _warm_up(self):
+        try:
+            self.stock_search_service.search("삼성전자", 1)
+        except Exception:
+            logger.exception("stock list warm-up failed")
+        try:
+            if self.corp_info_repository.find_by_stock_code("005930") is None:
+                self.financial_statement_service._refresh_corp_catalog_once()
+        except Exception:
+            logger.exception("DART company list warm-up failed")
 
     def shutdown(self):
         pass

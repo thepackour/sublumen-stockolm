@@ -17,6 +17,8 @@ type Options = {
   query?: Record<string, string | number | undefined>;
 };
 
+const REQUEST_TIMEOUT_MS = 60_000;
+
 let onUnauthorized: (() => void) | null = null;
 
 /** Called by the auth provider so an expired token logs the user out. */
@@ -34,15 +36,22 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(url, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
     });
   } catch {
-    throw new ApiError(0, '서버에 연결할 수 없습니다. 네트워크와 서버 주소를 확인해 주세요.');
+    throw controller.signal.aborted
+      ? new ApiError(0, '서버 응답이 너무 늦습니다. 잠시 뒤 다시 시도해 주세요.')
+      : new ApiError(0, '서버에 연결할 수 없습니다. 네트워크와 서버 주소를 확인해 주세요.');
+  } finally {
+    clearTimeout(timer);
   }
 
   const text = await response.text();

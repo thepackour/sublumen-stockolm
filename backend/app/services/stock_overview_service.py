@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import html
 import re
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -63,6 +65,7 @@ class StockOverviewService:
             news_repository,
             news_client,
             chart_days: int = 180,
+            part_timeout: float = 12.0,
     ):
         self.stock_search_service = stock_search_service
         self.fdr_client = fdr_client
@@ -70,18 +73,45 @@ class StockOverviewService:
         self.news_repository = news_repository
         self.news_client = news_client
         self.chart_days = chart_days
+        self.part_timeout = part_timeout
+        self._pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="overview")
 
     def overview(self, symbol: str) -> dict:
+        """Prices, financials and news, loaded side by side.
+
+        A part that takes longer than ``part_timeout`` seconds is left empty
+        (it keeps running in the background, so the next request is faster)
+        instead of holding up the whole page.
+        """
         stock = self.stock_search_service.find_by_symbol(symbol)
+        jobs = {
+            "prices": self._pool.submit(self.prices, stock.symbol),
+            "financials": self._pool.submit(self.financials, stock.symbol) if stock.is_domestic else None,
+            "news": self._pool.submit(self.news, stock.symbol, stock.name),
+        }
+        fallback = {"prices": {"latest": None, "chart": []}, "financials": None, "news": []}
+        results = {}
+        for name, job in jobs.items():
+            if job is None:
+                results[name] = fallback[name]
+                continue
+            try:
+                results[name] = job.result(timeout=self.part_timeout)
+            except FutureTimeout:
+                logger.warning("overview %s for %s took over %ss", name, stock.symbol, self.part_timeout)
+                results[name] = fallback[name]
+            except Exception:
+                logger.exception("overview %s for %s failed", name, stock.symbol)
+                results[name] = fallback[name]
         return {
             "symbol": stock.symbol,
             "name": stock.name,
             "market": stock.market,
             "is_domestic": stock.is_domestic,
             "currency": stock.currency,
-            **self.prices(stock.symbol),
-            "financials": self.financials(stock.symbol) if stock.is_domestic else None,
-            "news": self.news(stock.symbol, stock.name),
+            **results["prices"],
+            "financials": results["financials"],
+            "news": results["news"],
         }
 
     # ---- chart -----------------------------------------------------------

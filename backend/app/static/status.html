@@ -4,92 +4,198 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#020617">
 <title>Stock-olm 운영 현황</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap">
 <style>
-  :root { color-scheme: light dark; --muted: #60646c; --card: #f0f0f3; --line: rgba(128,128,128,.25);
-          --buy: #d93025; --sell: #1a73e8; --ok: #1e8e3e; --chip: #e2e3e8; }
-  @media (prefers-color-scheme: dark) { :root { --muted: #b0b4ba; --card: #212225; --chip: #33353a; } }
+  /* Design system: UI/UX Pro Max "Dark Mode (OLED)" + Fira Sans / Fira Code.
+     Buy = red, sell = blue (Korean market convention), always paired with text. */
+  :root {
+    color-scheme: dark;
+    --bg: #020617; --card: #0e1223; --muted: #1a1e2f; --border: #334155;
+    --fg: #f8fafc; --fg-muted: #94a3b8; --ring: #ffffff;
+    --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+    --buy: #f87171; --buy-bg: rgba(248, 113, 113, .14);
+    --sell: #60a5fa; --sell-bg: rgba(96, 165, 250, .14);
+    --space-1: 8px; --space-2: 12px; --space-3: 16px; --space-4: 24px; --space-5: 32px;
+    --radius: 14px;
+    --font: "Fira Sans", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    --mono: "Fira Code", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-         margin: 0 auto; max-width: 860px; padding: 24px 16px 48px; line-height: 1.5; }
-  h1 { font-size: 26px; margin: 0 0 4px; }
-  h2 { font-size: 17px; margin: 0 0 8px; }
-  .muted { color: var(--muted); font-size: 14px; }
-  .card { background: var(--card); border-radius: 14px; padding: 16px; margin-top: 16px; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
-  .tile { background: var(--card); border-radius: 14px; padding: 14px 16px; }
-  .tile b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
-  .strategy { border-top: 1px solid var(--line); padding: 12px 0; }
-  .strategy:first-of-type { border-top: 0; }
-  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 10px;
-          margin: 4px 4px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-  .toolbar button { border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 999px;
-                    padding: 4px 14px; font: inherit; font-size: 14px; cursor: pointer; }
-  .toolbar button[aria-pressed="true"] { background: var(--chip); font-weight: 700; }
-  .toolbar input { flex: 1; min-width: 140px; border: 1px solid var(--line); background: transparent; color: inherit;
-                   border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 14px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; }
-  td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .badge { color: #fff; border-radius: 6px; padding: 1px 8px; font-weight: 700; white-space: nowrap; }
-  dl { margin: 0; font-size: 14px; }
-  dt { font-weight: 700; margin-top: 8px; }
-  dd { margin: 0; color: var(--muted); }
+  html { background: var(--bg); }
+  body { margin: 0 auto; max-width: 1040px; padding: var(--space-4) var(--space-3) 64px;
+         font: 16px/1.5 var(--font); color: var(--fg); background: var(--bg); }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 6px; }
+  .num, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--fg-muted); }
+  .small { font-size: 14px; }
+
+  header { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end;
+           justify-content: space-between; margin-bottom: var(--space-4); }
+  .brand { display: flex; align-items: center; gap: var(--space-2); }
+  .brand svg { flex: none; }
+  h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 700; letter-spacing: -.01em; }
+  h2 { font-size: 16px; margin: 0; font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+          background: var(--muted); border: 1px solid var(--border); font-size: 14px; white-space: nowrap; }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-muted); }
+  .pill[data-state="ok"] .dot { background: var(--ok); box-shadow: 0 0 10px rgba(34, 197, 94, .7); }
+  .pill[data-state="paused"] .dot { background: var(--warn); }
+  .pill[data-state="down"] .dot { background: var(--bad); }
+
+  .grid { display: grid; gap: var(--space-3); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
+  .card-head { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: baseline;
+               justify-content: space-between; margin-bottom: var(--space-2); }
+  .stat .label { font-size: 14px; color: var(--fg-muted); }
+  .stat .value { font-family: var(--mono); font-size: 28px; font-weight: 600; line-height: 1.2; margin-top: 4px; }
+  .stat .value.buy { color: var(--buy); }
+  .stat .value.sell { color: var(--sell); }
+  section { margin-top: var(--space-3); }
+
+  .chart svg { display: block; width: 100%; height: auto; }
+  .legend { display: flex; gap: var(--space-3); font-size: 14px; color: var(--fg-muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+  .strategies { grid-template-columns: 1fr; }
+  .strategy { background: var(--muted); border-radius: 10px; padding: var(--space-2) var(--space-3); }
+  .strategy .title { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-weight: 600; }
+  .tag { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); color: var(--fg-muted); }
+  .tag.on { color: var(--ok); border-color: rgba(34, 197, 94, .5); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-1); }
+  .chip { font-family: var(--mono); font-size: 13px; padding: 2px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-2); }
+  .segmented { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--muted); border: 1px solid var(--border); }
+  .segmented button { min-height: 40px; min-width: 56px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent;
+                      color: var(--fg-muted); font: 500 14px var(--font); cursor: pointer; transition: background-color .15s, color .15s; }
+  .segmented button:hover { color: var(--fg); }
+  .segmented button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
+  .search { flex: 1 1 200px; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px;
+            border-radius: 10px; background: var(--muted); border: 1px solid var(--border); }
+  .search:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg);
+                  font: 15px var(--mono); }
+  .search input::placeholder { color: var(--fg-muted); font-family: var(--font); }
+
+  .signals { list-style: none; margin: 0; padding: 0; }
+  .signal { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--space-2); align-items: center;
+            padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+  .signal:first-child { border-top: 0; }
+  .side { display: inline-flex; align-items: center; gap: 4px; justify-content: center; min-width: 56px;
+          padding: 4px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+  .side.buy { color: var(--buy); background: var(--buy-bg); }
+  .side.sell { color: var(--sell); background: var(--sell-bg); }
+  .signal .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+  .signal .symbol { font-family: var(--mono); font-weight: 600; }
+  .signal .why { grid-column: 2; font-size: 14px; color: var(--fg-muted); }
+  .empty { padding: var(--space-4) 0; text-align: center; color: var(--fg-muted); font-size: 14px; }
+
+  dl { margin: 0; display: grid; gap: var(--space-2); }
+  dt { font-weight: 600; }
+  dd { margin: 2px 0 0; color: var(--fg-muted); font-size: 14px; }
+  footer { margin-top: var(--space-4); font-size: 13px; color: var(--fg-muted); }
+
+  @media (min-width: 720px) {
+    body { padding-top: var(--space-5); }
+    h1 { font-size: 28px; }
+    .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+    .signal { grid-template-columns: 64px 120px 1fr; }
+    .signal .why { grid-column: 3; grid-row: 1; }
+    .signal .meta { flex-direction: column; gap: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-  <h1>Stock-olm 운영 현황</h1>
-  <div class="muted">개인 자동매매 실험의 공개 기록입니다. 투자 권유가 아니며 수익을 보장하지 않습니다.</div>
-
-  <div class="card">
-    <div id="health" class="muted">불러오는 중…</div>
-    <div id="mode" class="muted"></div>
-  </div>
-
-  <div class="tiles">
-    <div class="tile"><span class="muted">운영 중인 전략</span><b id="t-strategies">-</b></div>
-    <div class="tile"><span class="muted">지켜보는 종목</span><b id="t-symbols">-</b></div>
-    <div class="tile"><span class="muted">최근 30일 매수 신호</span><b id="t-buy">-</b></div>
-    <div class="tile"><span class="muted">최근 30일 매도 신호</span><b id="t-sell">-</b></div>
-  </div>
-
-  <div class="card">
-    <h2>전략</h2>
-    <div class="muted">매일 장 마감 뒤(평일 16:10) 아래 전략으로 종목을 확인합니다. 세부 설정값은 공개하지 않습니다.</div>
-    <div id="strategies"></div>
-    <div id="no-strategies" class="muted" hidden>아직 등록된 전략이 없습니다.</div>
-  </div>
-
-  <div class="card">
-    <h2>지난 신호</h2>
-    <div id="delay" class="muted"></div>
-    <div class="toolbar" role="group" aria-label="신호 거르기">
-      <button type="button" data-side="" aria-pressed="true">전체</button>
-      <button type="button" data-side="BUY" aria-pressed="false">매수</button>
-      <button type="button" data-side="SELL" aria-pressed="false">매도</button>
-      <input id="symbol" type="search" placeholder="종목 코드로 찾기 (예: 005930)" aria-label="종목 코드">
+  <header>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>
+      </svg>
+      <div>
+        <h1>Stock-olm 운영 현황</h1>
+        <div class="muted small">개인 자동매매 실험의 공개 기록 · 투자 권유가 아니며 수익을 보장하지 않습니다</div>
+      </div>
     </div>
-    <table>
-      <thead><tr><th>날짜</th><th>종목</th><th>구분</th><th>전략 · 이유</th></tr></thead>
-      <tbody id="signals"></tbody>
-    </table>
-    <div id="empty" class="muted" hidden>조건에 맞는 신호가 없습니다.</div>
+    <div class="pill" id="health" data-state="loading" role="status"><span class="dot"></span><span>불러오는 중</span></div>
+  </header>
+
+  <div class="grid stats">
+    <div class="card stat"><div class="label">운영 중인 전략</div><div class="value" id="t-strategies">-</div></div>
+    <div class="card stat"><div class="label">지켜보는 종목</div><div class="value" id="t-symbols">-</div></div>
+    <div class="card stat"><div class="label">최근 30일 매수 신호</div><div class="value buy" id="t-buy">-</div></div>
+    <div class="card stat"><div class="label">최근 30일 매도 신호</div><div class="value sell" id="t-sell">-</div></div>
   </div>
 
-  <div class="card">
-    <h2>처음 보는 분께</h2>
-    <dl>
-      <dt>신호</dt>
-      <dd>전략의 조건이 맞은 날, "사 볼 만하다(매수)" 또는 "팔 때가 됐다(매도)"고 알려 주는 기록입니다. 실제 주문과는 다릅니다.</dd>
-      <dt>운영 단계</dt>
-      <dd>지금은 신호를 알림으로만 받고, 주문은 사람이 직접 판단합니다. 모의투자로 충분히 검증한 뒤에만 자동 주문으로 넘어갑니다.</dd>
-      <dt>공개 지연</dt>
-      <dd>신호는 며칠 늦게 공개됩니다. 실시간으로 따라 사고팔기 위한 페이지가 아니라 기록을 보여 주는 페이지입니다.</dd>
-    </dl>
+  <div class="grid two">
+    <section class="card chart" aria-labelledby="chart-title">
+      <div class="card-head">
+        <h2 id="chart-title">주별 신호 수 (최근 12주)</h2>
+        <div class="legend"><span><i style="background:var(--buy)"></i>매수</span><span><i style="background:var(--sell)"></i>매도</span></div>
+      </div>
+      <div id="chart"></div>
+      <p class="muted small" id="chart-summary" style="margin:8px 0 0"></p>
+    </section>
+
+    <section class="card" aria-labelledby="mode-title">
+      <div class="card-head"><h2 id="mode-title">운영 상태</h2></div>
+      <dl>
+        <div><dt>운영 단계</dt><dd id="mode">-</dd></div>
+        <div><dt>마지막 서버 확인</dt><dd id="beat" class="mono">-</dd></div>
+        <div><dt>신호 공개</dt><dd id="delay">-</dd></div>
+      </dl>
+    </section>
   </div>
+
+  <section class="card" aria-labelledby="strategy-title">
+    <div class="card-head">
+      <h2 id="strategy-title">전략</h2>
+      <span class="muted small">평일 16:10, 장 마감 뒤 확인 · 세부 설정값은 비공개</span>
+    </div>
+    <div class="grid strategies" id="strategies"></div>
+    <div class="empty" id="no-strategies" hidden>아직 등록된 전략이 없습니다.</div>
+  </section>
+
+  <section class="card" aria-labelledby="signals-title">
+    <div class="card-head">
+      <h2 id="signals-title">지난 신호</h2>
+      <span class="muted small" id="count"></span>
+    </div>
+    <div class="toolbar">
+      <div class="segmented" role="group" aria-label="신호 구분">
+        <button type="button" data-side="" aria-pressed="true">전체</button>
+        <button type="button" data-side="BUY" aria-pressed="false">매수</button>
+        <button type="button" data-side="SELL" aria-pressed="false">매도</button>
+      </div>
+      <label class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" aria-hidden="true" style="color:var(--fg-muted)"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="sr-only" style="position:absolute;left:-9999px">종목 코드</span>
+        <input id="symbol" type="search" inputmode="numeric" autocomplete="off" placeholder="종목 코드로 찾기 (예: 005930)">
+      </label>
+    </div>
+    <ul class="signals" id="signals"></ul>
+    <div class="empty" id="empty" hidden>조건에 맞는 신호가 없습니다.</div>
+  </section>
+
+  <section class="card" aria-labelledby="help-title">
+    <div class="card-head"><h2 id="help-title">처음 보는 분께</h2></div>
+    <dl>
+      <div><dt>신호</dt><dd>전략의 조건이 맞은 날 "사 볼 만하다(매수)" 또는 "팔 때가 됐다(매도)"고 알려 주는 기록입니다. 실제 주문과는 다릅니다.</dd></div>
+      <div><dt>운영 단계</dt><dd>지금은 신호를 알림으로만 받고, 주문은 사람이 직접 판단합니다. 모의투자로 충분히 검증한 뒤에만 자동 주문으로 넘어갑니다.</dd></div>
+      <div><dt>공개 지연</dt><dd>신호는 며칠 늦게 공개됩니다. 실시간으로 따라 사고팔기 위한 페이지가 아니라 기록을 보여 주는 페이지입니다.</dd></div>
+    </dl>
+  </section>
+
+  <footer>1분마다 자동으로 새로 고칩니다.</footer>
 
 <script>
   const MODE = {
@@ -98,18 +204,31 @@
     PAPER_AUTO: "모의투자 자동",
     LIVE_AUTO: "실전 소액 자동",
   };
+  const SVG_NS = "http://www.w3.org/2000/svg";
   const state = { signals: [], side: "", symbol: "" };
   const $ = (id) => document.getElementById(id);
-  const el = (tag, text, style) => {
+  const el = (tag, text, className) => {
     const node = document.createElement(tag);
-    node.textContent = text;
-    if (style) Object.assign(node.style, style);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
     return node;
   };
+  const svg = (tag, attrs) => {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+  const isoDate = (date) => date.toISOString().slice(0, 10);
   async function getJson(path) {
     const response = await fetch(path, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(String(response.status));
     return response.json();
+  }
+
+  function setHealth(stateName, text) {
+    const pill = $("health");
+    pill.dataset.state = stateName;
+    pill.lastElementChild.textContent = text;
   }
 
   function renderStrategies(items) {
@@ -120,73 +239,113 @@
     $("t-strategies").textContent = String(active.length);
     $("t-symbols").textContent = String(new Set(active.flatMap((item) => item.symbols)).size);
     for (const item of items) {
-      const row = document.createElement("div");
-      row.className = "strategy";
-      const title = el("div", item.name);
-      title.style.fontWeight = "700";
-      title.append(el("span", " · " + item.strategy + (item.enabled ? "" : " (쉬는 중)"), {
-        fontWeight: "400", color: "var(--muted)",
-      }));
-      row.append(title);
-      if (item.description) row.append(el("div", item.description, { color: "var(--muted)", fontSize: "14px" }));
-      const chips = document.createElement("div");
-      for (const symbol of item.symbols) {
-        const chip = el("span", symbol);
-        chip.className = "chip";
-        chips.append(chip);
-      }
-      row.append(chips);
-      box.append(row);
+      const card = el("div", undefined, "strategy");
+      const title = el("div", undefined, "title");
+      title.append(el("span", item.name), el("span", item.strategy, "tag"),
+                   el("span", item.enabled ? "운영 중" : "쉬는 중", item.enabled ? "tag on" : "tag"));
+      card.append(title);
+      if (item.description) card.append(el("div", item.description, "muted small"));
+      const chips = el("div", undefined, "chips");
+      for (const symbol of item.symbols) chips.append(el("span", symbol, "chip"));
+      card.append(chips);
+      box.append(card);
     }
   }
 
+  function renderChart(signals) {
+    const weeks = 12;
+    const monday = new Date();
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const buckets = Array.from({ length: weeks }, (_, i) => {
+      const start = new Date(monday);
+      start.setDate(start.getDate() - 7 * (weeks - 1 - i));
+      return { start, buy: 0, sell: 0 };
+    });
+    const first = buckets[0].start;
+    for (const row of signals) {
+      const day = new Date(row.signal_date + "T00:00:00");
+      if (day < first) continue;
+      const index = Math.min(weeks - 1, Math.floor((day - first) / (7 * 864e5)));
+      buckets[index][row.side === "BUY" ? "buy" : "sell"] += 1;
+    }
+    const max = Math.max(1, ...buckets.map((b) => b.buy + b.sell));
+    const W = 600, H = 180, pad = 24, gap = 10;
+    const barW = (W - gap * (weeks - 1)) / weeks;
+    const chart = svg("svg", { viewBox: `0 0 ${W} ${H + pad}`, role: "img",
+                               "aria-label": "최근 12주 동안 주별 매수·매도 신호 수" });
+    chart.append(svg("line", { x1: 0, x2: W, y1: H, y2: H, stroke: "#334155" }));
+    buckets.forEach((bucket, i) => {
+      const x = i * (barW + gap);
+      const sellH = (bucket.sell / max) * (H - 8);
+      const buyH = (bucket.buy / max) * (H - 8);
+      const group = svg("g", {});
+      const title = svg("title", {});
+      title.textContent = `${bucket.start.getMonth() + 1}/${bucket.start.getDate()} 주: 매수 ${bucket.buy}, 매도 ${bucket.sell}`;
+      group.append(title);
+      group.append(svg("rect", { x, y: H - sellH, width: barW, height: sellH, rx: 3, fill: "#60a5fa" }));
+      group.append(svg("rect", { x, y: H - sellH - buyH, width: barW, height: buyH, rx: 3, fill: "#f87171" }));
+      if (bucket.buy + bucket.sell === 0) {
+        group.append(svg("rect", { x, y: H - 2, width: barW, height: 2, fill: "#1a1e2f" }));
+      }
+      if (i % 3 === 0 || i === weeks - 1) {
+        const label = svg("text", { x: x + barW / 2, y: H + 17, "text-anchor": "middle", fill: "#94a3b8",
+                                    "font-size": 12, "font-family": "Fira Code, monospace" });
+        label.textContent = `${bucket.start.getMonth() + 1}/${bucket.start.getDate()}`;
+        chart.append(label);
+      }
+      chart.append(group);
+    });
+    $("chart").replaceChildren(chart);
+    const buy = buckets.reduce((n, b) => n + b.buy, 0);
+    const sell = buckets.reduce((n, b) => n + b.sell, 0);
+    $("chart-summary").textContent = buy + sell === 0
+      ? "최근 12주 동안 공개된 신호가 없습니다."
+      : `최근 12주 합계: 매수 ${buy}건, 매도 ${sell}건.`;
+  }
+
   function renderSignals() {
-    const body = $("signals");
-    body.replaceChildren();
+    const list = $("signals");
+    list.replaceChildren();
     const query = state.symbol.trim();
     const rows = state.signals.filter((row) =>
       (!state.side || row.side === state.side) && (!query || row.symbol.includes(query)));
     $("empty").hidden = rows.length > 0;
+    $("count").textContent = `${rows.length}건`;
     for (const row of rows) {
-      const tr = document.createElement("tr");
-      const side = el("span", row.side === "BUY" ? "매수" : "매도", {
-        background: row.side === "BUY" ? "var(--buy)" : "var(--sell)",
-      });
-      side.className = "badge";
-      const sideCell = document.createElement("td");
-      sideCell.append(side);
-      const why = document.createElement("td");
-      why.append(el("div", row.strategy), el("div", row.reason || "", { color: "var(--muted)" }));
-      tr.append(el("td", row.signal_date), el("td", row.symbol), sideCell, why);
-      body.append(tr);
+      const item = el("li", undefined, "signal");
+      const buy = row.side === "BUY";
+      const side = el("span", buy ? "매수" : "매도", buy ? "side buy" : "side sell");
+      const meta = el("div", undefined, "meta");
+      meta.append(el("span", row.symbol, "symbol"), el("span", row.signal_date, "num muted small"));
+      const why = el("div", undefined, "why");
+      why.append(el("span", row.strategy), document.createTextNode(row.reason ? " · " + row.reason : ""));
+      item.append(side, meta, why);
+      list.append(item);
     }
   }
 
   function countRecent(signals) {
     const since = new Date();
     since.setDate(since.getDate() - 30);
-    const from = since.toISOString().slice(0, 10);
+    const from = isoDate(since);
     const recent = signals.filter((row) => row.signal_date >= from);
     $("t-buy").textContent = String(recent.filter((row) => row.side === "BUY").length);
     $("t-sell").textContent = String(recent.filter((row) => row.side === "SELL").length);
   }
 
   async function load() {
-    const health = $("health");
     try {
       const status = await getJson("/api/v1/public/status");
-      health.replaceChildren();
-      const ok = status.worker_alive && !status.paused;
-      const dot = el("span", "", { background: ok ? "var(--ok)" : "var(--buy)" });
-      dot.className = "dot";
-      health.append(dot, el("span", status.paused ? "일시 정지 중" : status.worker_alive ? "서버 정상" : "서버 응답 없음"));
-      if (status.worker_last_heartbeat) {
-        health.append(el("span", " · 마지막 확인 " + new Date(status.worker_last_heartbeat).toLocaleString("ko-KR")));
-      }
-      $("mode").textContent = "운영 단계: " + (MODE[status.automation_mode] || status.automation_mode);
-      $("delay").textContent = "신호는 " + status.signal_delay_days + "일 뒤에 공개됩니다. 최근 100건까지 보여 줍니다.";
+      if (status.paused) setHealth("paused", "일시 정지 중");
+      else if (status.worker_alive) setHealth("ok", "서버 정상");
+      else setHealth("down", "서버 응답 없음");
+      $("mode").textContent = MODE[status.automation_mode] || status.automation_mode;
+      $("beat").textContent = status.worker_last_heartbeat
+        ? new Date(status.worker_last_heartbeat).toLocaleString("ko-KR") : "기록 없음";
+      $("delay").textContent = `신호는 ${status.signal_delay_days}일 뒤에 공개됩니다. 최근 100건까지 보여 줍니다.`;
     } catch (error) {
-      health.textContent = error.message === "404" ? "공개 페이지가 꺼져 있습니다." : "현황을 불러오지 못했습니다.";
+      setHealth("down", error.message === "404" ? "공개 페이지 꺼짐" : "불러오지 못함");
       return;
     }
     const [strategies, signals] = await Promise.all([
@@ -196,13 +355,14 @@
     renderStrategies(strategies);
     state.signals = signals;
     countRecent(signals);
+    renderChart(signals);
     renderSignals();
   }
 
-  for (const button of document.querySelectorAll(".toolbar button")) {
+  for (const button of document.querySelectorAll(".segmented button")) {
     button.addEventListener("click", () => {
       state.side = button.dataset.side;
-      for (const other of document.querySelectorAll(".toolbar button")) {
+      for (const other of document.querySelectorAll(".segmented button")) {
         other.setAttribute("aria-pressed", String(other === button));
       }
       renderSignals();

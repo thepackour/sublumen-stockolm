@@ -2,18 +2,17 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Chip, ErrorText, Field, Toggle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { api, type StrategyConfig, type StrategyMeta } from '@/lib/api';
 import { useToken } from '@/lib/auth';
 
-export default function StrategiesScreen() {
+/** Strategy list and "add strategy" form, shown on the dashboard. */
+export function StrategiesSection() {
   const token = useToken();
   const [configs, setConfigs] = useState<StrategyConfig[]>([]);
   const [metas, setMetas] = useState<StrategyMeta[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
@@ -22,7 +21,6 @@ export default function StrategiesScreen() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const [nextConfigs, nextMetas] = await Promise.all([
@@ -33,8 +31,6 @@ export default function StrategiesScreen() {
       setMetas(nextMetas);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
     }
   }, [token]);
 
@@ -87,10 +83,15 @@ export default function StrategiesScreen() {
   };
 
   return (
-    <Screen title="전략" refreshing={loading} onRefresh={load}>
-      <ThemedText type="small" themeColor="textSecondary">
-        켜 둔 전략은 평일 장 마감 뒤 일봉으로 계산되고, 매수·매도 신호가 나오면 알림이 옵니다.
-      </ThemedText>
+    <>
+      <View style={styles.sectionHeader}>
+        <ThemedText type="smallBold" style={{ fontSize: 18 }}>
+          전략
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          켜 둔 전략은 평일 장 마감 뒤 일봉으로 계산되고, 매수·매도 신호가 나오면 알림이 옵니다.
+        </ThemedText>
+      </View>
       <ErrorText message={error} />
 
       {configs.map((config) => (
@@ -136,14 +137,15 @@ export default function StrategiesScreen() {
         />
         <Button title="추가" onPress={create} loading={saving} disabled={!symbols.trim()} />
         <ThemedText type="small" themeColor="textSecondary">
-          파라미터는 기본값으로 저장됩니다. 바꾸기 전에 분석 탭이나 웹의 백테스트로 먼저 확인해 보세요.
+          파라미터는 기본값으로 저장됩니다. 바꾸기 전에 분석 탭에서 종목을 먼저 살펴보세요.
         </ThemedText>
       </Card>
-    </Screen>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  sectionHeader: { gap: Spacing.one, paddingHorizontal: Spacing.one, marginTop: Spacing.two },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });

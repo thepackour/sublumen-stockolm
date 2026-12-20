@@ -43,6 +43,9 @@ class NotificationService:
             db.commit()
         return result
 
+    def send(self, db: Session, user_id: int, title: str, body: str, data: dict) -> PushResult:
+        return self._send(db, user_id, title, body, data)
+
     def send_signal(self, db: Session, user_id: int, signal: Signal, config_name: str) -> PushResult:
         side = _SIDE_LABEL.get(signal.side, signal.side)
         title = f"{side} 신호 · {signal.symbol}"

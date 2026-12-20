@@ -39,12 +39,17 @@ function Gate() {
     if (token) void registerForPush(token);
   }, [token]);
 
-  // Tapping a signal notification opens the signal inbox.
+  // Tapping a notification opens the matching screen.
   useEffect(() => {
     if (!token || Platform.OS === 'web') return;
     const openFrom = (response: Notifications.NotificationResponse | null) => {
-      const data = response?.notification.request.content.data as { type?: string } | undefined;
+      const data = response?.notification.request.content.data as
+        | { type?: string; analysis_id?: number }
+        | undefined;
       if (data?.type === 'signal') router.navigate('/signals');
+      if (data?.type === 'analysis' && data.analysis_id) {
+        router.navigate({ pathname: '/analysis', params: { analysisId: String(data.analysis_id) } });
+      }
     };
     openFrom(Notifications.getLastNotificationResponse());
     const subscription = Notifications.addNotificationResponseReceivedListener(openFrom);

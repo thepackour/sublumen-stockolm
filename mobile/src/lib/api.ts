@@ -124,23 +124,56 @@ export type StockSearchItem = {
   currency: string | null;
 };
 
-export type StockPrice = {
+export type StockOverview = {
   symbol: string;
-  date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-  change: number;
+  name: string;
+  market: string;
+  is_domestic: boolean;
+  currency: string | null;
+  latest: {
+    date: string;
+    close: number;
+    change: number;
+    period_change: number | null;
+    period_high: number;
+    period_low: number;
+  } | null;
+  chart: { date: string; close: number }[];
+  financials: {
+    business_year: number;
+    statement: string;
+    accounts: { name: string; current: number | null; previous: number | null }[];
+    debt_ratio: number | null;
+  } | null;
+  news: { title: string; summary: string | null; url: string | null; published_at: string | null }[];
 };
 
-export type TechnicalAnalysisResult = {
-  symbol: string;
-  strategy: string;
-  strategy_display_name: string;
-  latest: { date: string; close: number; signal: 'BUY' | 'SELL' | 'HOLD'; reason: string };
+export type AnalysisTone = 'good' | 'neutral' | 'bad';
+
+export type AnalysisCardData = {
+  key: string;
+  title: string;
+  label: string;
+  tone: AnalysisTone;
+  summary: string;
 };
+
+export type StockAnalysis = {
+  id: number;
+  symbol: string;
+  name: string;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  cards: AnalysisCardData[] | null;
+  detail: string | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+  valid_until: string | null;
+  valid: boolean;
+  reused?: boolean;
+};
+
+export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
 export const api = {
   login: (email: string, password: string, otp?: string) =>
@@ -185,14 +218,19 @@ export const api = {
 
   searchStocks: (token: string, query: string) =>
     request<StockSearchItem[]>('/api/v1/stocks', { token, query: { query, limit: 10 } }),
-  stockPrice: (token: string, symbol: string) =>
-    request<StockPrice>(`/api/v1/stocks/${encodeURIComponent(symbol)}/price`, { token }),
-  analyze: (token: string, symbol: string, strategy: string) =>
-    request<TechnicalAnalysisResult>('/api/v1/technical-analysis', {
+  stockOverview: (token: string, symbol: string) =>
+    request<StockOverview>(`/api/v1/stocks/${encodeURIComponent(symbol)}/overview`, { token }),
+
+  analyses: (token: string, symbol?: string) =>
+    request<StockAnalysis[]>('/api/v1/analyses', { token, query: { symbol } }),
+  analysis: (token: string, id: number) =>
+    request<StockAnalysis>(`/api/v1/analyses/${id}`, { token }),
+  startAnalysis: (token: string, symbol: string) =>
+    request<StockAnalysis>('/api/v1/analyses', { method: 'POST', token, body: { symbol } }),
+  askAboutAnalysis: (token: string, id: number, messages: ChatTurn[]) =>
+    request<{ answer: string }>(`/api/v1/analyses/${id}/chat`, {
       method: 'POST',
       token,
-      body: { symbol, strategy, include_history: false },
+      body: { messages },
     }),
-  chat: (token: string, question: string) =>
-    request<{ answer: string }>('/api/v1/chat', { method: 'POST', token, body: { question } }),
 };

@@ -31,6 +31,12 @@ def get_stock_price(
     return service.get_stock_price_for_agent(symbol)
 
 
+@router.get("/{symbol}/overview")
+def get_stock_overview(symbol: str):
+    """Chart, key financials and news for the app's stock page (no LLM)."""
+    return container.stock_overview_service.overview(symbol)
+
+
 @router.get("/{symbol}/history")
 @router.get("/{symbol}/prices", include_in_schema=False)
 def get_stock_prices(

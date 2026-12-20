@@ -1,10 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, StyleSheet, Switch, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Card, ErrorText, SideBadge, formatNumber } from '@/components/ui';
+import { Button, Card, ErrorText, SideBadge, Toggle, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { api, type Signal, type TradingStatus } from '@/lib/api';
 import { useAuth, useToken } from '@/lib/auth';
@@ -92,14 +92,14 @@ export default function HomeScreen() {
         </ThemedText>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
-            <ThemedText type="smallBold" style={{ color: '#C5221F' }}>
+            <ThemedText type="smallBold" themeColor="bad">
               긴급 정지
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
               켜면 신호 계산·알림(이후 단계에선 주문)이 모두 멈춥니다.
             </ThemedText>
           </View>
-          <Switch
+          <Toggle
             value={status?.kill_switch ?? false}
             onValueChange={toggleKillSwitch}
             disabled={!status}

@@ -1,11 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Button, Card, ErrorText, Field } from '@/components/ui';
+import { Button, Card, Chip, ErrorText, Field, Toggle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { api, type StrategyConfig, type StrategyMeta } from '@/lib/api';
 import { useToken } from '@/lib/auth';
@@ -106,7 +105,7 @@ export default function StrategiesScreen() {
                   .join(', ')}
               </ThemedText>
             </View>
-            <Switch value={config.enabled} onValueChange={(v) => void toggle(config, v)} />
+            <Toggle value={config.enabled} onValueChange={(v) => void toggle(config, v)} />
           </View>
           <ThemedText type="small">종목: {config.symbols.join(', ')}</ThemedText>
           <Button title="삭제" tone="plain" onPress={() => void remove(config)} />
@@ -117,13 +116,12 @@ export default function StrategiesScreen() {
         <ThemedText type="smallBold">새 전략 추가</ThemedText>
         <View style={styles.chips}>
           {metas.map((meta) => (
-            <Pressable key={meta.name} onPress={() => setStrategy(meta.name)}>
-              <ThemedView
-                type={strategy === meta.name ? 'backgroundSelected' : 'background'}
-                style={styles.chip}>
-                <ThemedText type="small">{meta.display_name}</ThemedText>
-              </ThemedView>
-            </Pressable>
+            <Chip
+              key={meta.name}
+              label={meta.display_name}
+              selected={strategy === meta.name}
+              onPress={() => setStrategy(meta.name)}
+            />
           ))}
         </View>
         <ThemedText type="small" themeColor="textSecondary">
@@ -148,5 +146,4 @@ export default function StrategiesScreen() {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: { borderRadius: Spacing.three, paddingHorizontal: Spacing.three, paddingVertical: Spacing.one },
 });

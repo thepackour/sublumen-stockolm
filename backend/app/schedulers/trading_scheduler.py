@@ -6,12 +6,25 @@ from app.container import container
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.logger import logger
-from app.schemas.trading import WorkerHeartbeat
+from sqlalchemy import select
+
+from app.schemas.trading import RiskLimit, WorkerHeartbeat
+from app.services.agent_activity import track
 
 
 def daily_signal_job():
-    with SessionLocal() as db:
-        signals = container.signal_service.run_daily(db)
+    with track(SessionLocal, "hub") as hub:
+        with track(SessionLocal, "technical") as technical:
+            with SessionLocal() as db:
+                signals = container.signal_service.run_daily(db)
+            technical.detail = f"신호 {len(signals)}건"
+        # run_daily already skips everything while the kill switch is on;
+        # this records that gate for the dashboard.
+        with track(SessionLocal, "risk") as risk:
+            with SessionLocal() as db:
+                paused = any(r.kill_switch for r in db.scalars(select(RiskLimit)))
+            risk.detail = "긴급 정지 중" if paused else "통과"
+        hub.detail = "장 마감 판단 완료"
     logger.info("장 마감 신호 작업 완료: 신호 %d건", len(signals))
 
 

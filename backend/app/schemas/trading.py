@@ -164,3 +164,33 @@ class WorkerHeartbeat(Base):
 
     name: Mapped[str] = mapped_column(String(50), primary_key=True)
     beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AgentRun(Base):
+    """One run of a pipeline stage ("agent"), shown on the public dashboard."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    agent: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    # RUNNING -> DONE | FAILED
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Short public text such as "신호 2건". Never amounts or parameters.
+    detail: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+
+class AnalysisSummary(Base, TimestampMixin):
+    """Daily plain-language summary written by the explainer agent (later stage).
+
+    weights: share of each analysis in that day's decisions, e.g.
+    {"technical": 0.6, "news": 0.25, "sentiment": 0.15}.
+    """
+
+    __tablename__ = "analysis_summaries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    summary_date: Mapped[date] = mapped_column(Date, nullable=False, unique=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    weights: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)

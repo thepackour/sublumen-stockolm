@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#17171C">
+<meta name="theme-color" content="#1A1410">
 <title>Stock-olm 신호 기록</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
@@ -13,21 +13,21 @@
      Buy = red, sell = blue (Korean market convention), always with a text label. */
   :root {
     color-scheme: dark;
-    --surface-recessed: #101013;
-    --surface-canvas: #17171C;
-    --surface-elevated: #202027;
-    --surface-field: #2C2C35;
-    --surface-tint-hover: rgba(217, 217, 255, 0.11);
-    --surface-tint-subtle: rgba(209, 209, 253, 0.06);
-    --border-hairline: rgba(222, 222, 255, 0.14);
-    --border-strong: rgba(222, 222, 255, 0.26);
-    --color-primary: #3485FA;
-    --color-primary-text: #61B0FF;
-    --color-primary-soft: #202C4D;
-    --color-focus-ring: #449BFF;
-    --text-primary: #F2F4F8;
-    --text-secondary: #C3C3C6;
-    --text-muted: #9E9EA4;
+    --surface-recessed: #120D0A;
+    --surface-canvas: #1A1410;
+    --surface-elevated: #241B15;
+    --surface-field: #31241B;
+    --surface-tint-hover: rgba(255, 190, 140, 0.12);
+    --surface-tint-subtle: rgba(255, 180, 120, 0.07);
+    --border-hairline: rgba(255, 200, 160, 0.14);
+    --border-strong: rgba(255, 170, 100, 0.40);
+    --color-primary: #FF8A3D;
+    --color-primary-text: #FFAB70;
+    --color-primary-soft: rgba(255, 138, 61, 0.16);
+    --color-focus-ring: #FF9B52;
+    --text-primary: #FFF3E8;
+    --text-secondary: #E6CDB8;
+    --text-muted: #B8998A;
     --status-success-fg: #57C28D;
     --status-success-bg: rgba(21, 196, 126, 0.14);
     --status-danger-fg: #FF7187;
@@ -43,9 +43,9 @@
   html {
     -webkit-tap-highlight-color: transparent; min-height: 100%;
     background:
-      radial-gradient(900px 520px at 10% -12%, rgba(52, 133, 250, 0.32), transparent 62%),
-      radial-gradient(760px 460px at 100% 0%, rgba(140, 92, 255, 0.24), transparent 62%),
-      linear-gradient(180deg, #1A1A22 0%, var(--surface-canvas) 520px);
+      radial-gradient(900px 520px at 10% -12%, rgba(255, 128, 48, 0.30), transparent 62%),
+      radial-gradient(760px 460px at 100% 0%, rgba(255, 186, 72, 0.18), transparent 62%),
+      linear-gradient(180deg, #22180F 0%, var(--surface-canvas) 520px);
     background-color: var(--surface-canvas);
   }
   body {
@@ -63,7 +63,7 @@
 
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 28px; }
   .wordmark { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em;
-              background: linear-gradient(90deg, #F2F4F8 0%, #8FC2FF 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+              background: linear-gradient(90deg, #FFE2C4 0%, #FF8A3D 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
   .status { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px 0 12px;
             border-radius: 12px; font-size: 15px; font-weight: 700; background: var(--surface-field);
@@ -76,7 +76,7 @@
   @keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(87, 194, 141, .55); } 50% { box-shadow: 0 0 0 6px rgba(87, 194, 141, 0); } }
 
   .panel { border-radius: 20px; padding: 8px 20px 12px;
-           background: linear-gradient(180deg, rgba(42, 42, 52, 0.92) 0%, rgba(32, 32, 39, 0.92) 100%);
+           background: linear-gradient(180deg, rgba(48, 34, 25, 0.92) 0%, rgba(36, 27, 21, 0.92) 100%);
            box-shadow: inset 0 0 0 1px var(--border-hairline);
            transition: box-shadow .2s var(--ease); }
   .panel + .panel, .section-gap { margin-top: 16px; }
@@ -138,9 +138,9 @@
     .row:hover::before, .row:hover + .row::before, .strategy:hover::before, .strategy:hover + .strategy::before { opacity: 0; }
     .row:hover .symbol { color: var(--color-primary-text); }
     .segmented button:hover:not([aria-pressed="true"]) { color: var(--text-primary); background: var(--surface-tint-subtle); }
-    .field:hover { background: #32323C; }
-    .chip:hover { background: var(--color-primary); color: #F4F7FC; transform: translateY(-1px); }
-    .more:hover { background: rgba(217, 217, 255, 0.16); }
+    .field:hover { background: #3A2B20; }
+    .chip:hover { background: var(--color-primary); color: #1A1410; transform: translateY(-1px); }
+    .more:hover { background: rgba(255, 170, 100, 0.20); }
   }
   .symbol { transition: color .15s var(--ease); }
   .field { transition: background-color .15s var(--ease), box-shadow .15s var(--ease); }

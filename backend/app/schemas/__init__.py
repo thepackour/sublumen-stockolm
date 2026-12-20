@@ -4,6 +4,8 @@ from app.schemas.news import News
 from app.schemas.news_embedding import NewsEmbedding
 from app.schemas.news_keyword import NewsKeyword
 from app.schemas.trading import (
+    AgentRun,
+    AnalysisSummary,
     AuditLog,
     Device,
     Fill,
@@ -18,6 +20,8 @@ from app.schemas.user import User
 
 __all__ = [
     "Base",
+    "AgentRun",
+    "AnalysisSummary",
     "CorpInfo",
     "TimestampMixin",
     "utc_now",

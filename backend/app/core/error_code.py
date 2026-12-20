@@ -49,6 +49,7 @@ class ErrorCode(Enum):
     GENERAL403_1 = (403, "GENERAL403_1", "권한이 없는 요청입니다.")
     GENERAL404_1 = (404, "GENERAL404_1", "요청한 리소스를 찾을 수 없습니다.")
     GENERAL500_1 = (500, "GENERAL500_1", "서버 내부 오류가 발생했습니다.")
+    GENERAL503_1 = (503, "GENERAL503_1", "접속이 많아 잠시 뒤에 다시 시도해 주세요.")
 
     @property
     def status(self):

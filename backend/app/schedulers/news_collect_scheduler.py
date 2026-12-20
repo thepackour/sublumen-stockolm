@@ -1,12 +1,18 @@
 from apscheduler.schedulers.base import BaseScheduler
 
 from app.container import container
+from app.core.database import SessionLocal
+from app.services.agent_activity import track
 
 
 def collect_news_job(priority: list[int]):
     news_service = container.news_collect_service
-    for p in priority:
-        news_service.collect_news_with_priority(p)
+    with track(SessionLocal, "news") as run:
+        count = 0
+        for p in priority:
+            result = news_service.collect_news_with_priority(p) or {}
+            count += int(result.get("news_count", 0))
+        run.detail = f"새 기사 {count}건"
 
 
 def register_jobs(scheduler: BaseScheduler):

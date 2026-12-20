@@ -373,6 +373,7 @@ def test_public_endpoints_are_off_by_default(public_client, monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", False)
     assert public_client.get("/api/v1/public/status").status_code == 404
     assert public_client.get("/api/v1/public/signals").status_code == 404
+    assert public_client.get("/api/v1/public/agents").status_code == 404
     assert public_client.get("/status").status_code == 404
 
 
@@ -382,6 +383,7 @@ def test_public_page_is_served_when_enabled(public_client, monkeypatch):
     assert page.status_code == 200
     assert page.headers["content-type"].startswith("text/html")
     assert "/api/v1/public/status" in page.text
+    assert public_client.get("/").text == page.text
 
 
 def test_public_signals_are_delayed_and_minimal(
@@ -408,3 +410,62 @@ def test_public_signals_are_delayed_and_minimal(
     status = public_client.get("/api/v1/public/status").json()
     assert status["paused"] is False
     assert "kill_switch" not in status and "whitelist" not in status
+
+
+
+def test_old_open_endpoints_are_gone_or_need_login():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    for path in ("/api/v1/news", "/api/v1/exchange-rates"):
+        assert client.get(path).status_code in (404, 405)
+    assert client.post("/api/v1/backtests", json={}).status_code in (404, 405)
+    assert client.post("/api/v1/chat", json={"question": "hi"}).status_code == 401
+    assert client.get("/api/v1/stocks").status_code == 401
+    assert client.get("/api/v1/technical-analysis/strategies").status_code == 401
+
+
+def test_agent_runs_feed_the_public_agent_map(public_client, session_factory, monkeypatch):
+    import asyncio
+    import json as jsonlib
+
+    from app.api.v1 import public
+    from app.services.agent_activity import track
+
+    monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", True)
+    states = {a["id"]: a["state"] for a in public_client.get("/api/v1/public/agents").json()}
+    assert states["technical"] == "idle" and states["sentiment"] == "planned"
+
+    with track(session_factory, "technical") as run:
+        run.detail = "신호 2건"
+    with pytest.raises(RuntimeError):
+        with track(session_factory, "news"):
+            raise RuntimeError("boom")
+
+    agents = {a["id"]: a for a in public_client.get("/api/v1/public/agents").json()}
+    assert agents["technical"]["state"] == "done"
+    assert agents["technical"]["detail"] == "신호 2건"
+    assert agents["news"]["state"] == "failed"
+
+    async def first_frame():
+        async for frame in public.agent_events(session_factory, poll=0, max_events=1):
+            return frame
+
+    frame = asyncio.run(first_frame())
+    assert frame.startswith("event: agents\ndata: ")
+    payload = jsonlib.loads(frame.split("data: ", 1)[1])
+    assert {a["id"] for a in payload["agents"]} >= {"news", "hub", "risk", "order"}
+    assert "worker_alive" in payload["status"]
+
+
+def test_public_summary_is_null_until_written(public_client, session_factory, monkeypatch):
+    from app.schemas.trading import AnalysisSummary
+
+    monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", True)
+    assert public_client.get("/api/v1/public/summary").json() is None
+    with session_factory() as db:
+        db.add(AnalysisSummary(summary_date=date(2026, 1, 5), text="요약", weights={"technical": 1.0}))
+        db.commit()
+    body = public_client.get("/api/v1/public/summary").json()
+    assert body["text"] == "요약" and body["weights"] == {"technical": 1.0}

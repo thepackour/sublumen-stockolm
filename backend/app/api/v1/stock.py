@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Query, Depends
+from app.core.security import get_current_user
 
 from app.container import container
 from app.services.stock_query_service import StockQueryService
 
+# Used by the Expo app only: login required.
 router = APIRouter(
     prefix="/api/v1/stocks",
-    tags=["Stock"]
+    tags=["Stock"],
+    dependencies=[Depends(get_current_user)],
 )
 
 def get_stock_query_service():

@@ -15,17 +15,6 @@ x-backend: &backend-base
     - stockolm-net
 
 services:
-  frontend:
-    build:
-      context: ./frontend
-    image: ghcr.io/thepackour/sublumen-stockolm-frontend:${IMAGE_TAG:-latest}
-    container_name: frontend
-    restart: unless-stopped
-    env_file:
-      - ./frontend/.env
-    networks:
-      - stockolm-net
-
   # API only: answers app/web requests and never runs scheduled jobs.
   backend:
     <<: *backend-base
@@ -70,7 +59,6 @@ services:
       context: ./nginx
     container_name: nginx
     depends_on:
-      - frontend
       - backend
     ports:
       - "80:80"

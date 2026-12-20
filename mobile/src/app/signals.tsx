@@ -42,7 +42,7 @@ export default function SignalsScreen() {
   );
 
   return (
-    <Screen title="신호함" refreshing={loading} onRefresh={load}>
+    <Screen title="신호" refreshing={loading} onRefresh={load}>
       <ThemedText type="small" themeColor="textSecondary">
         1단계에서는 신호만 알려 드리고 주문은 하지 않습니다. 주문 여부는 직접 판단해 주세요.
       </ThemedText>

@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
+import { StrategiesSection } from '@/components/strategies-section';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, ErrorText, SideBadge, Toggle, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -17,7 +18,7 @@ const MODE_LABEL: Record<string, string> = {
   LIVE_AUTO: '4단계 · 실전 소액 자동',
 };
 
-export default function HomeScreen() {
+export default function DashboardScreen() {
   const token = useToken();
   const { signOut } = useAuth();
   const [status, setStatus] = useState<TradingStatus | null>(null);
@@ -25,6 +26,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushNote, setPushNote] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,7 +83,13 @@ export default function HomeScreen() {
   };
 
   return (
-    <Screen title="홈" refreshing={loading} onRefresh={load}>
+    <Screen
+      title="대시보드"
+      refreshing={loading}
+      onRefresh={() => {
+        setRefreshKey((k) => k + 1);
+        void load();
+      }}>
       <ErrorText message={error} />
 
       <Card>
@@ -118,7 +126,7 @@ export default function HomeScreen() {
         <ThemedText type="smallBold">최근 신호</ThemedText>
         {recent.length === 0 && (
           <ThemedText type="small" themeColor="textSecondary">
-            아직 신호가 없습니다. 전략 탭에서 전략과 종목을 등록하면 평일 장 마감 뒤(16:10)에 계산합니다.
+            아직 신호가 없습니다. 아래 전략에서 전략과 종목을 등록하면 평일 장 마감 뒤(16:10)에 계산합니다.
           </ThemedText>
         )}
         {recent.map((signal) => (
@@ -131,6 +139,9 @@ export default function HomeScreen() {
           </View>
         ))}
       </Card>
+
+      {/* Pull-to-refresh remounts the section so it reloads. */}
+      <StrategiesSection key={refreshKey} />
 
       <Button title="테스트 알림 보내기" onPress={testPush} />
       {pushNote && (

@@ -194,3 +194,24 @@ class AnalysisSummary(Base, TimestampMixin):
     summary_date: Mapped[date] = mapped_column(Date, nullable=False, unique=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     weights: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class StockAnalysis(Base, TimestampMixin):
+    """One deep analysis of a stock, written by the analysis agent on request.
+
+    result holds the four cards and the detailed text the app shows. A DONE
+    row is reused instead of running again until ``valid_until``.
+    """
+
+    __tablename__ = "stock_analyses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    # RUNNING -> DONE | FAILED
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    result: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

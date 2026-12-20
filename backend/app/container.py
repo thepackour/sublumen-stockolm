@@ -27,6 +27,14 @@ from app.services.backtest_service import BacktestService
 from app.services.notification_service import NotificationService
 from app.services.signal_service import SignalService
 from app.services.technical_analysis_service import TechnicalAnalysisService
+from app.services.stock_overview_service import StockOverviewService
+from app.services.stock_analysis_service import StockAnalysisService
+
+
+def _analysis_llm():
+    # Imported lazily: the chat agent module builds its LLM client on import.
+    from app.ai.agent import llm
+    return llm
 
 
 class Container:
@@ -87,6 +95,20 @@ class Container:
             self.news_client,
             self.news_embedding_service,
             self.stock_search_service,
+        )
+        self.stock_overview_service = StockOverviewService(
+            self.stock_search_service,
+            self.fdr_client,
+            self.financial_statement_service,
+            self.news_repository,
+            self.news_client,
+        )
+        self.stock_analysis_service = StockAnalysisService(
+            SessionLocal,
+            self.stock_overview_service,
+            self.technical_analysis_service,
+            self.notification_service,
+            _analysis_llm,
         )
 
         # tools

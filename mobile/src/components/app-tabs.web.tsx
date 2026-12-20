@@ -2,7 +2,7 @@ import { Tabs, TabList, TabTrigger, TabSlot, TabTriggerSlotProps, TabListProps }
 import type { ComponentProps } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
@@ -36,13 +36,17 @@ type TabButtonProps = Omit<TabTriggerSlotProps, 'ref'> & Pick<ComponentProps<typ
 export function TabButton({ children, isFocused, ...props }: TabButtonProps) {
   return (
     <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
+      <View
+        style={[
+          styles.tabButtonView,
+          isFocused && { backgroundColor: Colors.dark.accentSoft },
+        ]}>
+        <ThemedText
+          type={isFocused ? 'smallBold' : 'small'}
+          style={{ color: isFocused ? Colors.dark.accentText : Colors.dark.textMuted }}>
           {children}
         </ThemedText>
-      </ThemedView>
+      </View>
     </Pressable>
   );
 }
@@ -51,9 +55,6 @@ export function CustomTabList(props: TabListProps) {
   return (
     <View {...props} style={styles.tabListContainer}>
       <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        <ThemedText type="smallBold" style={styles.brandText}>
-          Stock-olm
-        </ThemedText>
         {props.children}
       </ThemedView>
     </View>
@@ -74,13 +75,15 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.five,
     borderRadius: Spacing.five,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
     flexDirection: 'row',
     alignItems: 'center',
     flexGrow: 1,
+    justifyContent: 'space-around',
     gap: Spacing.two,
     maxWidth: MaxContentWidth,
   },
-  brandText: { marginRight: 'auto' },
   pressed: { opacity: 0.7 },
   tabButtonView: {
     paddingVertical: Spacing.one,

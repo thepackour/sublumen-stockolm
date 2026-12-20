@@ -1,5 +1,4 @@
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 
@@ -7,14 +6,17 @@ const home = require('@/assets/images/tabIcons/home.png');
 const explore = require('@/assets/images/tabIcons/explore.png');
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = Colors.dark;
 
   return (
     <NativeTabs
       backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
+      indicatorColor={colors.accentSoft}
+      iconColor={{ default: colors.textMuted, selected: colors.accent }}
+      labelStyle={{
+        default: { color: colors.textMuted },
+        selected: { color: colors.accentText },
+      }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>홈</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="house" src={home} renderingMode="template" />

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Card, ErrorText, Field, SideBadge, formatNumber } from '@/components/ui';
+import { BUY_COLOR, Button, Card, ErrorText, Field, SELL_COLOR, SideBadge, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import {
   api,
@@ -95,7 +95,7 @@ export default function AnalysisScreen() {
           {price && (
             <ThemedText>
               {price.date} 종가 {formatNumber(price.close, 2)}{' '}
-              <ThemedText style={{ color: price.change >= 0 ? '#D93025' : '#1A73E8' }}>
+              <ThemedText style={{ color: price.change >= 0 ? BUY_COLOR : SELL_COLOR }}>
                 {price.change >= 0 ? '+' : ''}
                 {price.change}%
               </ThemedText>

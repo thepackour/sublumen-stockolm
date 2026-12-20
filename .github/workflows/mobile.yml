@@ -1,0 +1,145 @@
+name: Mobile app (EAS build / update)
+
+# On a main push that touches mobile/:
+#   - if no APK exists yet for the app's runtime version (expo.version in
+#     app.json), start an EAS build (APK) -> install it once on the phone;
+#   - otherwise publish an EAS Update to the "production" channel -> the
+#     installed app downloads it on next launch.
+# Run it by hand (Actions > Mobile app > Run workflow) to force a build or update.
+# Skipped (with a notice) until the EXPO_TOKEN secret is set.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "auto: build if no APK for this version, else update"
+        type: choice
+        options: [auto, build, update]
+        default: auto
+      message:
+        description: "Update message (optional)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx eslint .
+
+  release:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      ACTION: ${{ inputs.action || 'auto' }}
+      MESSAGE: ${{ inputs.message || github.event.head_commit.message || 'manual update' }}
+    steps:
+      - name: Check EXPO_TOKEN
+        id: token
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::notice::EXPO_TOKEN secret is not set; skipping EAS build/update."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.skip != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.skip != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: expo/expo-github-action@v8
+        if: steps.token.outputs.skip != 'true'
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+          packager: npm
+      - run: npm ci
+        if: steps.token.outputs.skip != 'true'
+
+      # Link the EAS project and set updates.url when app.json lacks them.
+      # Both are stable for the account + slug, so doing it in CI each run
+      # gives the same values as running `eas init` once on a PC.
+      - name: Link EAS project
+        if: steps.token.outputs.skip != 'true'
+        run: |
+          if [ "$(jq -r '.expo.extra.eas.projectId // empty' app.json)" = "" ]; then
+            eas init --non-interactive --force
+          fi
+          if [ "$(jq -r '.expo.updates.url // empty' app.json)" = "" ]; then
+            eas update:configure --platform android --environment production --non-interactive
+          fi
+          echo "projectId: $(jq -r '.expo.extra.eas.projectId' app.json)"
+
+      - name: Choose build or update
+        id: plan
+        if: steps.token.outputs.skip != 'true'
+        run: |
+          RUNTIME=$(jq -r '.expo.version' app.json)
+          echo "runtime=$RUNTIME" >> "$GITHUB_OUTPUT"
+          if [ "$ACTION" = "auto" ]; then
+            # APKs for this runtime that finished or are still building.
+            COUNT=$(eas build:list --platform android --build-profile production \
+                      --runtime-version "$RUNTIME" --limit 20 --json --non-interactive \
+                    | jq '[.[] | select(.status != "ERRORED" and .status != "CANCELED")] | length')
+            if [ "$COUNT" -gt 0 ]; then ACTION=update; else ACTION=build; fi
+          fi
+          echo "action=$ACTION" >> "$GITHUB_OUTPUT"
+          echo "Runtime $RUNTIME -> $ACTION"
+
+      - name: EAS build (APK)
+        if: steps.plan.outputs.action == 'build'
+        run: |
+          eas build --platform android --profile production --non-interactive --no-wait --json \
+            --message "$(printf '%s' "$MESSAGE" | head -n1 | cut -c1-200)" > build.json
+          URL=$(jq -r '.[0] | if .project.ownerAccount.name then "https://expo.dev/accounts/\(.project.ownerAccount.name)/projects/\(.project.slug)/builds/\(.id)" else "https://expo.dev (build \(.id))" end' build.json)
+          {
+            echo "## 새 APK 빌드 시작 (버전 ${{ steps.plan.outputs.runtime }})"
+            echo
+            echo "빌드가 끝나면 폰에서 아래 페이지를 열어 APK를 설치하세요 (10~30분, 대기열에 따라 다름)."
+            echo
+            echo "$URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=EAS build::$URL"
+
+      - name: EAS update
+        if: steps.plan.outputs.action == 'update'
+        run: |
+          eas update --channel production --platform android --environment production \
+            --non-interactive --message "$(printf '%s' "$MESSAGE" | head -n1 | cut -c1-200)"
+          {
+            echo "## 업데이트 배포 완료 (버전 ${{ steps.plan.outputs.runtime }})"
+            echo
+            echo "앱을 다음에 열 때 내려받고, 그다음 실행부터 적용됩니다."
+          } >> "$GITHUB_STEP_SUMMARY"

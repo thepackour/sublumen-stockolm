@@ -1,15 +1,31 @@
 import * as Notifications from 'expo-notifications';
-import { DarkTheme, DefaultTheme, router, ThemeProvider } from 'expo-router';
+import { DarkTheme, router, ThemeProvider, type Theme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { Platform } from 'react-native';
 
 import AppTabs from '@/components/app-tabs';
 import LoginScreen from '@/components/login-screen';
+import { Colors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { registerForPush } from '@/lib/push';
 
 SplashScreen.preventAutoHideAsync();
+
+// Navigation colors follow the app palette (dark only).
+const navTheme: Theme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: Colors.dark.accent,
+    background: Colors.dark.background,
+    card: Colors.dark.background,
+    text: Colors.dark.text,
+    border: Colors.dark.border,
+    notification: Colors.dark.accent,
+  },
+};
 
 function Gate() {
   const { token, ready } = useAuth();
@@ -40,9 +56,9 @@ function Gate() {
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={navTheme}>
+      <StatusBar style="light" />
       <AuthProvider>
         <Gate />
       </AuthProvider>

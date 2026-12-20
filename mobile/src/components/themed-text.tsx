@@ -31,14 +31,16 @@ const styles = StyleSheet.create({
     fontWeight: 500,
   },
   title: {
-    fontSize: 48,
-    fontWeight: 600,
-    lineHeight: 52,
+    fontSize: 32,
+    fontWeight: 800,
+    lineHeight: 40,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 32,
-    lineHeight: 44,
-    fontWeight: 600,
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: 800,
+    letterSpacing: -0.2,
   },
   link: {
     lineHeight: 30,
@@ -47,7 +49,7 @@ const styles = StyleSheet.create({
   linkPrimary: {
     lineHeight: 30,
     fontSize: 14,
-    color: '#3c87f7',
+    color: '#FFAB70',
   },
   code: {
     fontFamily: Fonts.mono,

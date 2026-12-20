@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button, ErrorText, Field } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { SCREEN_GLOW } from '@/components/screen';
+import { Colors, Spacing } from '@/constants/theme';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -41,7 +42,9 @@ export default function LoginScreen() {
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.form}>
-          <ThemedText type="subtitle">Stock-olm</ThemedText>
+          <ThemedText type="title" style={{ color: Colors.dark.accentText }}>
+            Stock-olm
+          </ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
             서버에 등록한 관리자 계정으로 로그인합니다.
           </ThemedText>
@@ -84,7 +87,7 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, backgroundImage: SCREEN_GLOW },
   safe: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   form: { width: '100%', maxWidth: 420, padding: Spacing.four, gap: Spacing.three },
 });

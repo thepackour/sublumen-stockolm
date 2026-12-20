@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from app.ai.tools import (
     BacktestTool,
     FinancialStatementTool,
@@ -7,6 +9,7 @@ from app.ai.tools import (
 from app.ai.tools.news_tools import NewsTool
 from app.clients.dart_client import DartClient
 from app.clients.expo_push_client import ExpoPushClient
+from app.clients.kis_client import KisClient, StoredToken
 from app.clients.fdr_client import FdrClient
 from app.services.stock_search_service import StockSearchService
 from app.clients.gemini_embedding import EmbeddingClient
@@ -25,8 +28,49 @@ from app.services.news_query_service import NewsQueryService
 from app.services.stock_query_service import StockQueryService
 from app.services.backtest_service import BacktestService
 from app.services.notification_service import NotificationService
+from app.services.order_service import OrderService
 from app.services.signal_service import SignalService
 from app.services.technical_analysis_service import TechnicalAnalysisService
+
+
+def _load_kis_token() -> StoredToken | None:
+    from app.schemas.trading import BrokerToken
+
+    with SessionLocal() as db:
+        row = db.get(BrokerToken, settings.KIS_ENV)
+        if row is None:
+            return None
+        expires_at = row.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return StoredToken(row.access_token, expires_at)
+
+
+def _save_kis_token(token: StoredToken) -> None:
+    from app.schemas.trading import BrokerToken
+
+    with SessionLocal() as db:
+        db.merge(BrokerToken(
+            env=settings.KIS_ENV, access_token=token.access_token, expires_at=token.expires_at
+        ))
+        db.commit()
+
+
+def build_kis_client() -> KisClient | None:
+    """KIS client from env, or None when the keys are not set (API container)."""
+    if not settings.KIS_APP_KEY:
+        return None
+    if settings.KIS_ENV != "paper":
+        raise ValueError("2단계에서는 KIS_ENV=paper(모의투자)만 지원합니다.")
+    return KisClient(
+        settings.KIS_APP_KEY,
+        settings.KIS_APP_SECRET,
+        settings.KIS_ACCOUNT_NO,
+        settings.KIS_PAPER_URL,
+        load_token=_load_kis_token,
+        save_token=_save_kis_token,
+        min_interval=settings.KIS_MIN_INTERVAL_SECONDS,
+    )
 
 
 class Container:
@@ -70,6 +114,8 @@ class Container:
             self.technical_analysis_service,
             self.notification_service,
         )
+        # Broker access is built lazily and only ever used by the worker.
+        self.order_service = OrderService(build_kis_client, self.notification_service)
         self.financial_statement_service = FinancialStatementService(
             self.dart_client,
             self.corp_info_repository,

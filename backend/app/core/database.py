@@ -63,3 +63,18 @@ def init_db():
             "flag INTEGER NOT NULL DEFAULT 0",
         ):
             connection.execute(text(f"ALTER TABLE news ADD COLUMN IF NOT EXISTS {column}"))
+
+        # Stage 2 columns on the orders table, which stage 0 created empty.
+        for column in (
+            "user_id INTEGER REFERENCES users(id)",
+            "estimated_price DOUBLE PRECISION",
+            "reason TEXT",
+            "veto_reason TEXT",
+            "risk_checks JSON",
+            "expires_at TIMESTAMP WITH TIME ZONE",
+            "approved_at TIMESTAMP WITH TIME ZONE",
+            "submitted_at TIMESTAMP WITH TIME ZONE",
+            "filled_quantity INTEGER",
+            "average_fill_price DOUBLE PRECISION",
+        ):
+            connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))

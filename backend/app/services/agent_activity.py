@@ -22,7 +22,7 @@ AGENTS: dict[str, tuple[str, str, bool]] = {
     "financial": ("재무", "account_balance", False),
     "hub": ("허브", "hub", True),
     "risk": ("리스크", "shield", True),
-    "order": ("주문", "bolt", False),
+    "order": ("주문", "bolt", True),
     "explainer": ("설명", "lightbulb", False),
 }
 

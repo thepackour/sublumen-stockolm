@@ -1,0 +1,482 @@
+"""Roadmap stage 2: approve-in-app orders on the KIS paper account.
+
+Flow (no LLM anywhere in it):
+
+1. After the close the worker turns each new signal into an order proposal.
+   The risk manager sizes it and may veto it. The user gets a push.
+2. The user approves or rejects in the app. The API only changes the status;
+   it has no broker keys and never sends orders.
+3. In market hours the worker re-checks every approved order with fresh
+   prices and balance, and only then sends a market order.
+4. The worker reads fills and the balance back from the broker.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Callable
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.clients.kis_client import (
+    Balance,
+    KisClient,
+    KisError,
+    KisUncertainError,
+    same_order_id,
+)
+from app.core.config import settings
+from app.core.error_code import ErrorCode
+from app.core.exceptions import ProjectException
+from app.core.logger import logger
+from app.schemas.trading import (
+    AccountSnapshot,
+    Fill,
+    Order,
+    Position,
+    RiskLimit,
+    Signal,
+    StrategyConfig,
+)
+from app.services import audit, risk_manager
+from app.services.notification_service import NotificationService
+
+ACCOUNT = "PAPER"
+APPROVAL = "APPROVAL"
+_SIDE = {"BUY": "매수", "SELL": "매도"}
+# An approval is good until 15:00 on the next trading day after the signal.
+EXPIRY_TIME = time(15, 0)
+OPEN_STATUSES = ("PROPOSED", "APPROVED")
+
+
+def market_tz() -> ZoneInfo:
+    return ZoneInfo(settings.MARKET_TIMEZONE)
+
+
+def aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)  # SQLite drops tzinfo
+    return value
+
+
+def next_weekday(day: date) -> date:
+    day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+def proposal_expiry(signal_date: date) -> datetime:
+    return datetime.combine(next_weekday(signal_date), EXPIRY_TIME, tzinfo=market_tz())
+
+
+def risk_for(db: Session, user_id: int) -> RiskLimit:
+    risk = db.scalar(select(RiskLimit).where(RiskLimit.user_id == user_id))
+    if risk is None:
+        risk = RiskLimit(user_id=user_id)
+        db.add(risk)
+        db.flush()
+    return risk
+
+
+def account_from_balance(balance: Balance) -> risk_manager.Account:
+    # D+2 cash already subtracts unsettled buys; use the smaller of the two.
+    known = [value for value in (balance.cash, balance.settled_cash) if value > 0]
+    return risk_manager.Account(
+        cash=min(known) if known else 0.0,
+        total_value=balance.total_value,
+        asset_change=balance.asset_change,
+        holdings={h.symbol: (h.quantity, h.value) for h in balance.holdings},
+    )
+
+
+# ---- called by the API (no broker access) --------------------------------------
+
+def approve(db: Session, user_id: int, order: Order, now: datetime | None = None) -> Order:
+    now = now or datetime.now(timezone.utc)
+    if order.status != "PROPOSED":
+        raise ProjectException(ErrorCode.ORDER409_1)
+    if aware(order.expires_at) and aware(order.expires_at) <= now:
+        raise ProjectException(ErrorCode.ORDER409_2)
+    if risk_for(db, user_id).kill_switch:
+        raise ProjectException(ErrorCode.ORDER409_3)
+    order.status = "APPROVED"
+    order.approved_at = now
+    _set_signal_status(db, order, "APPROVED")
+    audit.record(db, f"user:{user_id}", "order_approved", order.idempotency_key)
+    db.commit()
+    return order
+
+
+def reject(db: Session, user_id: int, order: Order) -> Order:
+    if order.status not in OPEN_STATUSES:
+        raise ProjectException(ErrorCode.ORDER409_1)
+    order.status = "REJECTED"
+    _set_signal_status(db, order, "REJECTED")
+    audit.record(db, f"user:{user_id}", "order_rejected", order.idempotency_key)
+    db.commit()
+    return order
+
+
+def _set_signal_status(db: Session, order: Order, status: str):
+    if order.signal_id is not None:
+        signal = db.get(Signal, order.signal_id)
+        if signal is not None:
+            signal.status = status
+
+
+# ---- worker side ---------------------------------------------------------------
+
+class OrderService:
+
+    def __init__(
+        self,
+        broker_factory: Callable[[], KisClient | None],
+        notifications: NotificationService,
+        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    ):
+        self._broker_factory = broker_factory
+        self._broker: KisClient | None = None
+        self.notifications = notifications
+        self.clock = clock
+
+    @property
+    def broker(self) -> KisClient | None:
+        if self._broker is None:
+            try:
+                self._broker = self._broker_factory()
+            except ValueError as exc:
+                logger.error("KIS 설정 오류: %s", exc)
+                return None
+        return self._broker
+
+    # account ------------------------------------------------------------------
+
+    def sync_account(self, db: Session) -> Balance | None:
+        """Read the balance and store it. None when the broker is not reachable."""
+        broker = self.broker
+        if broker is None:
+            return None
+        try:
+            balance = broker.balance()
+        except (KisError, KisUncertainError) as exc:
+            logger.warning("KIS 잔고 조회 실패: %s", exc)
+            return None
+        now = self.clock()
+        snapshot = db.get(AccountSnapshot, ACCOUNT) or AccountSnapshot(account_type=ACCOUNT)
+        snapshot.cash = balance.cash
+        snapshot.settled_cash = balance.settled_cash
+        snapshot.stock_value = balance.stock_value
+        snapshot.total_value = balance.total_value
+        snapshot.profit_loss = balance.profit_loss
+        snapshot.asset_change = balance.asset_change
+        snapshot.synced_at = now
+        db.merge(snapshot)
+
+        held = {h.symbol: h for h in balance.holdings}
+        for position in db.scalars(select(Position).where(Position.account_type == ACCOUNT)):
+            if position.symbol not in held:
+                db.delete(position)
+        for symbol, holding in held.items():
+            position = db.scalar(select(Position).where(
+                Position.account_type == ACCOUNT, Position.symbol == symbol
+            ))
+            if position is None:
+                position = Position(account_type=ACCOUNT, symbol=symbol)
+                db.add(position)
+            position.quantity = holding.quantity
+            position.average_price = holding.average_price
+        db.commit()
+        return balance
+
+    # 1. proposals ---------------------------------------------------------------
+
+    def handle_new_signals(self, db: Session, signals: list[Signal]) -> list[Order]:
+        """Turn the day's signals into proposals, or plain alerts outside stage 2."""
+        if not signals:
+            return []
+        balance: Balance | None = None
+        balance_read = False
+        created: list[Order] = []
+        for signal in signals:
+            config = db.get(StrategyConfig, signal.strategy_config_id)
+            risk = risk_for(db, config.user_id)
+            if risk.automation_mode != APPROVAL:
+                self.notifications.send_signal(db, config.user_id, signal, config.name)
+                continue
+            if not balance_read:
+                balance = self.sync_account(db)
+                balance_read = True
+            if balance is None:
+                self.notifications.send_signal(
+                    db, config.user_id, signal, config.name,
+                    note="증권사 연결이 안 되어 주문 제안은 만들지 못했습니다.",
+                )
+                continue
+            order = self._propose(db, signal, config, risk, account_from_balance(balance))
+            if order is None:
+                continue
+            created.append(order)
+            if order.status == "PROPOSED":
+                self.notifications.send_order_proposal(db, order, config.name)
+                signal.status = "NOTIFIED"
+                signal.notified_at = self.clock()
+                db.commit()
+            else:
+                self.notifications.send_signal(
+                    db, config.user_id, signal, config.name,
+                    note=f"리스크 관리에서 주문 제안을 막았습니다: {order.veto_reason}",
+                )
+        return created
+
+    def _propose(
+        self,
+        db: Session,
+        signal: Signal,
+        config: StrategyConfig,
+        risk: RiskLimit,
+        account: risk_manager.Account,
+    ) -> Order | None:
+        key = f"signal:{signal.id}"
+        if db.scalar(select(Order.id).where(Order.idempotency_key == key)) is not None:
+            return None
+        limits = risk_manager.Limits.from_risk(risk)
+        price = signal.close_price
+        quantity = risk_manager.size_order(signal.side, signal.symbol, price, limits, account)
+        decision = risk_manager.evaluate(
+            signal.side, signal.symbol, quantity, price, limits, account,
+            risk.kill_switch, risk.automation_mode,
+        )
+        side = _SIDE.get(signal.side, signal.side)
+        order = Order(
+            idempotency_key=key,
+            signal_id=signal.id,
+            user_id=config.user_id,
+            account_type=ACCOUNT,
+            symbol=signal.symbol,
+            side=signal.side,
+            order_type="MARKET",
+            quantity=quantity,
+            estimated_price=price,
+            reason=(
+                f"{signal.reason} → {side} {quantity}주 "
+                f"(종가 {price:,.0f}원 기준 약 {quantity * price:,.0f}원)"
+            ),
+            status="PROPOSED" if decision.approved else "VETOED",
+            veto_reason=decision.veto_reason,
+            risk_checks=decision.as_list(),
+            expires_at=proposal_expiry(signal.signal_date),
+        )
+        db.add(order)
+        db.flush()
+        audit.record(
+            db, "worker", "order_proposed" if decision.approved else "order_vetoed", key,
+            quantity=quantity, veto=decision.veto_reason,
+        )
+        db.commit()
+        logger.info("주문 제안 %s: %s", order.status, key)
+        return order
+
+    # 2. expiry --------------------------------------------------------------
+
+    def expire_stale(self, db: Session) -> int:
+        now = self.clock()
+        count = 0
+        for order in db.scalars(select(Order).where(Order.status.in_(OPEN_STATUSES))):
+            if aware(order.expires_at) and aware(order.expires_at) <= now:
+                was_approved = order.status == "APPROVED"
+                order.status = "EXPIRED"
+                _set_signal_status(db, order, "EXPIRED")
+                audit.record(db, "worker", "order_expired", order.idempotency_key)
+                count += 1
+                if was_approved:
+                    db.commit()
+                    self.notifications.send_order_update(
+                        db, order, f"주문 만료 · {order.symbol}",
+                        "승인했지만 기한 안에 주문하지 못해 취소했습니다.",
+                    )
+        db.commit()
+        return count
+
+    # 3. submission ------------------------------------------------------------
+
+    def submit_approved(self, db: Session) -> list[Order]:
+        """Re-check and send approved orders. Call only in market hours."""
+        self.expire_stale(db)
+        approved = db.scalars(
+            select(Order).where(Order.status == "APPROVED").order_by(Order.id)
+        ).all()
+        if not approved:
+            return []
+        broker = self.broker
+        balance = self.sync_account(db) if broker else None
+        if broker is None or balance is None:
+            logger.warning("승인된 주문 %d건이 있지만 증권사에 연결하지 못했습니다.", len(approved))
+            return []
+        account = account_from_balance(balance)
+        sent: list[Order] = []
+        # Sells first: they free up cash and slots for buys.
+        for order in sorted(approved, key=lambda o: (o.side != "SELL", o.id)):
+            risk = risk_for(db, order.user_id)
+            try:
+                price = broker.current_price(order.symbol)
+            except (KisError, KisUncertainError) as exc:
+                logger.warning("%s 현재가 조회 실패, 다음 회차에 다시 시도: %s", order.symbol, exc)
+                continue
+            decision = risk_manager.evaluate(
+                order.side, order.symbol, order.quantity, price,
+                risk_manager.Limits.from_risk(risk), account,
+                risk.kill_switch, risk.automation_mode,
+            )
+            order.risk_checks = decision.as_list()
+            if not decision.approved:
+                order.status = "VETOED"
+                order.veto_reason = decision.veto_reason
+                audit.record(db, "worker", "order_vetoed", order.idempotency_key, veto=decision.veto_reason)
+                db.commit()
+                self.notifications.send_order_update(
+                    db, order, f"주문 취소 · {order.symbol}",
+                    f"주문 직전 점검에서 막았습니다: {decision.veto_reason}",
+                )
+                continue
+            # Mark first, so a crash after sending can never send it twice.
+            order.status = "SUBMITTING"
+            order.submitted_at = self.clock()
+            order.estimated_price = price
+            db.commit()
+            self._send(db, broker, order)
+            if order.status == "SUBMITTED":
+                sent.append(order)
+                qty, value = account.holdings.get(order.symbol, (0, 0.0))
+                delta = order.quantity if order.side == "BUY" else -order.quantity
+                account.holdings[order.symbol] = (qty + delta, value + delta * price)
+                if order.side == "BUY":
+                    account.cash -= order.quantity * price * risk_manager.CASH_BUFFER
+        return sent
+
+    def _send(self, db: Session, broker: KisClient, order: Order):
+        side = _SIDE.get(order.side, order.side)
+        try:
+            result = broker.place_market_order(order.symbol, order.side, order.quantity)
+        except KisError as exc:
+            order.status = "FAILED"
+            order.error_message = str(exc)
+            audit.record(db, "worker", "order_failed", order.idempotency_key, error=str(exc))
+            db.commit()
+            self.notifications.send_order_update(
+                db, order, f"주문 실패 · {order.symbol}", f"증권사가 {side} 주문을 거절했습니다: {exc}",
+            )
+            return
+        except KisUncertainError as exc:
+            order.status = "UNKNOWN"
+            order.error_message = str(exc)
+            audit.record(db, "worker", "order_unknown", order.idempotency_key, error=str(exc))
+            db.commit()
+            self.notifications.send_order_update(
+                db, order, f"주문 확인 필요 · {order.symbol}",
+                "증권사 응답을 받지 못했습니다. 체결 조회로 다시 확인합니다.",
+            )
+            return
+        order.status = "SUBMITTED"
+        order.broker_order_id = result.broker_order_id
+        order.filled_quantity = 0
+        audit.record(db, "worker", "order_submitted", order.idempotency_key, broker_order_id=result.broker_order_id)
+        db.commit()
+        logger.info("주문 전송: %s %s %d주 (%s)", order.symbol, order.side, order.quantity, result.broker_order_id)
+
+    # 4. fills -------------------------------------------------------------------
+
+    def sync_fills(self, db: Session, final: bool = False) -> list[Order]:
+        """Read today's orders from the broker. final=True after the close."""
+        broker = self.broker
+        if broker is None:
+            return []
+        tracked = db.scalars(
+            select(Order).where(Order.status.in_(("SUBMITTED", "UNKNOWN")))
+        ).all()
+        if not tracked:
+            if final:
+                self.sync_account(db)
+            return []
+        by_day: dict[date, list[Order]] = {}
+        for order in tracked:
+            submitted = aware(order.submitted_at) or self.clock()
+            by_day.setdefault(submitted.astimezone(market_tz()).date(), []).append(order)
+
+        today = self.clock().astimezone(market_tz()).date()
+        changed: list[Order] = []
+        for day, orders in by_day.items():
+            try:
+                rows = broker.daily_orders(day)
+            except (KisError, KisUncertainError) as exc:
+                logger.warning("KIS 체결 조회 실패 (%s): %s", day, exc)
+                continue
+            linked = {o.broker_order_id for o in orders if o.broker_order_id}
+            for order in orders:
+                row = None
+                if order.broker_order_id:
+                    row = next((r for r in rows if same_order_id(r.broker_order_id, order.broker_order_id)), None)
+                elif order.status == "UNKNOWN":
+                    # The order may have gone through: find an unclaimed match.
+                    row = next((
+                        r for r in rows
+                        if r.symbol == order.symbol and r.side == order.side
+                        and r.quantity == order.quantity
+                        and not any(same_order_id(r.broker_order_id, x) for x in linked)
+                    ), None)
+                    if row is not None:
+                        order.broker_order_id = row.broker_order_id
+                        order.status = "SUBMITTED"
+                        order.filled_quantity = 0
+                        linked.add(row.broker_order_id)
+                if row is not None and self._apply_fill(db, order, row):
+                    changed.append(order)
+                if (final or day < today) and order.status in ("SUBMITTED", "UNKNOWN"):
+                    self._close_day(db, order)
+                    changed.append(order)
+        db.commit()
+        if changed or final:
+            self.sync_account(db)
+        return changed
+
+    def _apply_fill(self, db: Session, order: Order, row) -> bool:
+        before = order.filled_quantity or 0
+        if row.filled_quantity <= before:
+            return False
+        db.add(Fill(
+            order_id=order.id,
+            quantity=row.filled_quantity - before,
+            price=row.average_price,
+            filled_at=self.clock(),
+        ))
+        order.filled_quantity = row.filled_quantity
+        order.average_fill_price = row.average_price
+        side = _SIDE.get(order.side, order.side)
+        if row.filled_quantity >= order.quantity:
+            order.status = "FILLED"
+            audit.record(db, "worker", "order_filled", order.idempotency_key)
+            db.commit()
+            self.notifications.send_order_update(
+                db, order, f"{side} 체결 · {order.symbol}",
+                f"{order.quantity}주가 평균 {row.average_price:,.0f}원에 체결됐습니다 (모의투자).",
+            )
+        else:
+            db.commit()
+        return True
+
+    def _close_day(self, db: Session, order: Order):
+        filled = order.filled_quantity or 0
+        if order.status == "UNKNOWN":
+            order.status = "FAILED"
+            order.error_message = (order.error_message or "") + " / 장 마감까지 증권사에서 찾지 못했습니다."
+            body = "증권사에 주문이 없었습니다. 주문되지 않은 것으로 처리했습니다."
+        elif filled > 0:
+            order.status = "PARTIAL"
+            body = f"{order.quantity}주 중 {filled}주만 체결되고 장이 끝났습니다."
+        else:
+            order.status = "UNFILLED"
+            body = "장이 끝날 때까지 체결되지 않았습니다."
+        audit.record(db, "worker", "order_closed", order.idempotency_key, status=order.status)
+        db.commit()
+        self.notifications.send_order_update(db, order, f"주문 마감 · {order.symbol}", body)

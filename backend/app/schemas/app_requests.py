@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -55,6 +56,18 @@ class StrategyConfigUpdateRequest(BaseModel):
 
 class TradingSettingsUpdateRequest(BaseModel):
     kill_switch: bool | None = None
+    # Only stages 1 and 2 can be chosen for now.
+    automation_mode: Literal["SIGNAL_ONLY", "APPROVAL"] | None = None
+    # Risk limits; send null to go back to the server default.
+    max_order_amount: float | None = Field(default=None, gt=0, le=1_000_000_000)
+    max_positions: int | None = Field(default=None, ge=1, le=50)
+    max_weight_per_symbol: float | None = Field(default=None, gt=0, le=1)
+    max_daily_loss: float | None = Field(default=None, gt=0, le=1_000_000_000)
+    whitelist: list[str] | None = Field(default=None, max_length=100)
+
+    _whitelist = field_validator("whitelist")(
+        lambda value: None if value is None else _clean_symbols(value)
+    )
 
 
 class SignalVerifyRequest(BaseModel):

@@ -1,7 +1,7 @@
-"""Tables for signals, orders and the app (roadmap stages 0-1).
+"""Tables for signals, orders and the app.
 
-Orders, fills and positions are created now so that the schema is stable,
-but nothing writes to them until the broker integration in stage 2.
+Stage 2 (approve-in-app on the KIS paper account) writes orders, fills,
+positions and the account snapshot. Only the worker talks to the broker.
 """
 from __future__ import annotations
 
@@ -80,9 +80,24 @@ class Order(Base, TimestampMixin):
     order_type: Mapped[str] = mapped_column(String(10), nullable=False)  # MARKET / LIMIT
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     limit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
+    # PROPOSED -> APPROVED -> SUBMITTING -> SUBMITTED -> FILLED | PARTIAL | UNFILLED
+    # PROPOSED -> REJECTED | EXPIRED;  any step before SUBMITTING -> VETOED
+    # SUBMITTING -> FAILED (broker refused) | UNKNOWN (no answer; check by hand)
+    status: Mapped[str] = mapped_column(String(20), default="PROPOSED", nullable=False)
     broker_order_id: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Columns below were added in stage 2 (init_db adds them to old tables).
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    estimated_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Plain-language note on why and how much, shown on the approval card.
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    veto_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    risk_checks: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    filled_quantity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    average_fill_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
 class Fill(Base, TimestampMixin):
@@ -109,8 +124,35 @@ class Position(Base, TimestampMixin):
     average_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
 
 
+class AccountSnapshot(Base):
+    """Latest balance the worker read from the broker, one row per account."""
+
+    __tablename__ = "account_snapshots"
+
+    account_type: Mapped[str] = mapped_column(String(10), primary_key=True)
+    cash: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)  # 예수금
+    # D+2 예수금: cash after unsettled trades; used for buying power.
+    settled_cash: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    stock_value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    total_value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    profit_loss: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # Change of total assets against the previous trading day (자산증감액).
+    asset_change: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class BrokerToken(Base):
+    """KIS access token (valid 24h). Kept so a worker restart reuses it."""
+
+    __tablename__ = "broker_tokens"
+
+    env: Mapped[str] = mapped_column(String(10), primary_key=True)
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskLimit(Base, TimestampMixin):
-    """One row per user. Only the kill switch is used before stage 2."""
+    """One row per user: kill switch, automation stage and risk limits."""
 
     __tablename__ = "risk_limits"
 

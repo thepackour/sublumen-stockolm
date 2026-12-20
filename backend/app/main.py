@@ -6,11 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.container import container
 
 from app.api.v1.stock import router as stock_router
-from app.api.v1.news import router as news_router
 from app.api.v1.technical_analysis import router as technical_analysis_router
-from app.api.v1.backtest import router as backtest_router
 from app.api.v1.chat import router as chat_router
-from app.api.v1.exchange_rate import router as exchange_rate_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.devices import router as devices_router
 from app.api.v1.strategy_configs import router as strategy_configs_router
@@ -56,11 +53,8 @@ def health():
 
 
 app.include_router(stock_router)
-app.include_router(news_router)
 app.include_router(technical_analysis_router)
-app.include_router(backtest_router)
 app.include_router(chat_router)
-app.include_router(exchange_rate_router)
 app.include_router(auth_router)
 app.include_router(devices_router)
 app.include_router(strategy_configs_router)

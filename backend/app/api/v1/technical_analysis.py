@@ -1,13 +1,16 @@
 from fastapi import APIRouter, Depends
+from app.core.security import get_current_user
 
 from app.container import container
 from app.schemas.technical_analysis import TechnicalAnalysisRequest
 from app.services.technical_analysis_service import TechnicalAnalysisService
 
 
+# Used by the Expo app only: login required.
 router = APIRouter(
     prefix="/api/v1/technical-analysis",
     tags=["Technical Analysis"],
+    dependencies=[Depends(get_current_user)],
 )
 
 

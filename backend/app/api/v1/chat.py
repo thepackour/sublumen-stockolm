@@ -1,9 +1,11 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.core.security import get_current_user
 from pydantic import BaseModel
 
 from app.ai.agent import agent
 
-router = APIRouter(prefix="/api/v1", tags=["Chat"])
+# Used by the Expo app only: login required.
+router = APIRouter(prefix="/api/v1", tags=["Chat"], dependencies=[Depends(get_current_user)])
 
 
 class ChatRequest(BaseModel):

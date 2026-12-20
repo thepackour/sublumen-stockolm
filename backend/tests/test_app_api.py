@@ -419,3 +419,16 @@ def test_public_strategies_hide_parameters(public_client, session_factory, monke
     assert len(items) == 1
     assert set(items[0]) == {"name", "strategy", "description", "symbols", "enabled"}
     assert items[0]["strategy"] == "이동평균 교차"
+
+
+def test_old_open_endpoints_are_gone_or_need_login():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    for path in ("/api/v1/news", "/api/v1/exchange-rates"):
+        assert client.get(path).status_code in (404, 405)
+    assert client.post("/api/v1/backtests", json={}).status_code in (404, 405)
+    assert client.post("/api/v1/chat", json={"question": "hi"}).status_code == 401
+    assert client.get("/api/v1/stocks").status_code == 401
+    assert client.get("/api/v1/technical-analysis/strategies").status_code == 401

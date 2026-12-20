@@ -66,6 +66,8 @@ jobs:
     steps:
       - name: Check EXPO_TOKEN
         id: token
+        # mobile/ does not exist before checkout.
+        working-directory: ${{ github.workspace }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::notice::EXPO_TOKEN secret is not set; skipping EAS build/update."

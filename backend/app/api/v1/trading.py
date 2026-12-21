@@ -1,15 +1,17 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.schemas.app_requests import TradingSettingsUpdateRequest
-from app.schemas.trading import RiskLimit, WorkerHeartbeat
+from app.schemas.trading import AccountSnapshot, Order, RiskLimit, WorkerHeartbeat
 from app.schemas.user import User
 from app.services import audit
+from app.services.order_service import ACCOUNT, aware
+from app.services.risk_manager import Limits
 
 router = APIRouter(prefix="/api/v1/trading", tags=["Trading"])
 
@@ -26,6 +28,7 @@ def _risk(db: Session, user: User) -> RiskLimit:
 
 
 def _settings_dict(risk: RiskLimit) -> dict:
+    limits = Limits.from_risk(risk)
     return {
         "kill_switch": risk.kill_switch,
         "automation_mode": risk.automation_mode,
@@ -34,12 +37,24 @@ def _settings_dict(risk: RiskLimit) -> dict:
         "max_positions": risk.max_positions,
         "max_weight_per_symbol": risk.max_weight_per_symbol,
         "whitelist": risk.whitelist,
+        # Limits the risk manager actually uses (server defaults filled in).
+        "effective": {
+            "max_order_amount": limits.max_order_amount,
+            "max_positions": limits.max_positions,
+            "max_weight_per_symbol": limits.max_weight_per_symbol,
+            "max_daily_loss": limits.max_daily_loss,
+        },
     }
 
 
 @router.get("/settings")
 def get_settings(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _settings_dict(_risk(db, user))
+
+
+_LIMIT_FIELDS = (
+    "max_order_amount", "max_positions", "max_weight_per_symbol", "max_daily_loss", "whitelist",
+)
 
 
 @router.patch("/settings")
@@ -49,12 +64,27 @@ def update_settings(
     db: Session = Depends(get_db),
 ):
     risk = _risk(db, user)
+    actor = f"user:{user.id}"
     if request.kill_switch is not None and request.kill_switch != risk.kill_switch:
         risk.kill_switch = request.kill_switch
+        audit.record(db, actor, "kill_switch_on" if request.kill_switch else "kill_switch_off")
+    if request.automation_mode is not None and request.automation_mode != risk.automation_mode:
         audit.record(
-            db, f"user:{user.id}",
-            "kill_switch_on" if request.kill_switch else "kill_switch_off",
+            db, actor, "automation_mode_changed",
+            before=risk.automation_mode, after=request.automation_mode,
         )
+        risk.automation_mode = request.automation_mode
+    changed = {}
+    for name in _LIMIT_FIELDS:
+        if name in request.model_fields_set:
+            value = getattr(request, name)
+            if name == "whitelist":
+                value = value or []
+            if getattr(risk, name) != value:
+                changed[name] = value
+                setattr(risk, name, value)
+    if changed:
+        audit.record(db, actor, "risk_limits_changed", **changed)
     db.commit()
     return _settings_dict(risk)
 
@@ -72,9 +102,19 @@ def worker_heartbeat(db: Session) -> tuple[bool, datetime | None]:
 def get_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     alive, beat_at = worker_heartbeat(db)
     risk = _risk(db, user)
+    snapshot = db.get(AccountSnapshot, ACCOUNT)
+    pending = db.scalar(
+        select(func.count()).select_from(Order).where(
+            Order.user_id == user.id, Order.status == "PROPOSED"
+        )
+    )
     return {
         "worker_alive": alive,
         "worker_last_heartbeat": beat_at,
         "kill_switch": risk.kill_switch,
         "automation_mode": risk.automation_mode,
+        # The worker has read the KIS paper account at least once.
+        "broker_connected": snapshot is not None,
+        "broker_synced_at": aware(snapshot.synced_at) if snapshot else None,
+        "pending_approvals": pending or 0,
     }

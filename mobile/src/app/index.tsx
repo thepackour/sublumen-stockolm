@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
@@ -7,7 +7,7 @@ import { StrategiesSection } from '@/components/strategies-section';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, ErrorText, SideBadge, Toggle, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { api, type Signal, type TradingStatus } from '@/lib/api';
+import { api, type Account, type Signal, type TradingStatus } from '@/lib/api';
 import { useAuth, useToken } from '@/lib/auth';
 import { registerForPush } from '@/lib/push';
 
@@ -23,6 +23,7 @@ export default function DashboardScreen() {
   const { signOut } = useAuth();
   const [status, setStatus] = useState<TradingStatus | null>(null);
   const [recent, setRecent] = useState<Signal[]>([]);
+  const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushNote, setPushNote] = useState<string | null>(null);
@@ -32,9 +33,15 @@ export default function DashboardScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [nextStatus, signals] = await Promise.all([api.status(token), api.signals(token, 3)]);
+      const [nextStatus, signals, nextAccount] = await Promise.all([
+        api.status(token),
+        api.signals(token, 3),
+        // Older servers have no /account yet; the card then says so.
+        api.account(token).catch(() => null),
+      ]);
       setStatus(nextStatus);
       setRecent(signals);
+      setAccount(nextAccount);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -58,10 +65,33 @@ export default function DashboardScreen() {
       }
     };
     if (on) {
-      Alert.alert('긴급 정지', '모든 신호 계산과 알림을 멈춥니다. 계속할까요?', [
+      Alert.alert('긴급 정지', '신호 계산·알림과 주문을 모두 멈춥니다. 계속할까요?', [
         { text: '취소', style: 'cancel' },
         { text: '정지', style: 'destructive', onPress: () => void apply() },
       ]);
+    } else {
+      void apply();
+    }
+  };
+
+  const toggleApproval = (on: boolean) => {
+    const apply = async () => {
+      try {
+        await api.updateTradingSettings(token, { automation_mode: on ? 'APPROVAL' : 'SIGNAL_ONLY' });
+        await load();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    if (on) {
+      Alert.alert(
+        '승인 매매 켜기',
+        '신호가 나오면 모의투자 계좌 주문 제안을 받습니다. 승인한 주문만 서버가 점검한 뒤 보냅니다.',
+        [
+          { text: '취소', style: 'cancel' },
+          { text: '켜기', onPress: () => void apply() },
+        ],
+      );
     } else {
       void apply();
     }
@@ -104,7 +134,7 @@ export default function DashboardScreen() {
               긴급 정지
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              켜면 신호 계산·알림(이후 단계에선 주문)이 모두 멈춥니다.
+              켜면 신호 계산·알림과 주문이 모두 멈춥니다.
             </ThemedText>
           </View>
           <Toggle
@@ -113,13 +143,59 @@ export default function DashboardScreen() {
             disabled={!status}
           />
         </View>
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="smallBold">승인 매매 (2단계)</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              신호마다 주문 제안을 받고, 승인한 것만 모의투자로 주문합니다.
+            </ThemedText>
+          </View>
+          <Toggle
+            value={status?.automation_mode === 'APPROVAL'}
+            onValueChange={toggleApproval}
+            disabled={!status || status.kill_switch}
+          />
+        </View>
       </Card>
 
+      {(status?.pending_approvals ?? 0) > 0 && (
+        <Card>
+          <ThemedText type="smallBold">승인을 기다리는 주문 {status?.pending_approvals}건</ThemedText>
+          <Button title="주문 탭에서 확인" onPress={() => router.navigate('/orders')} />
+        </Card>
+      )}
+
       <Card>
-        <ThemedText type="smallBold">계좌</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          잔고·보유 종목·오늘 손익은 증권사 연동(2단계) 후에 표시됩니다.
-        </ThemedText>
+        <ThemedText type="smallBold">모의투자 계좌</ThemedText>
+        {!account || !account.connected ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            아직 증권사(한국투자증권 모의투자)와 연결되지 않았습니다. 서버에 앱키를 넣으면 잔고가 표시됩니다.
+          </ThemedText>
+        ) : (
+          <>
+            <ThemedText type="subtitle">{formatNumber(account.total_value)}원</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              현금 {formatNumber(account.cash)}원 · 주식 {formatNumber(account.stock_value)}원
+            </ThemedText>
+            <ThemedText
+              type="small"
+              themeColor={account.asset_change >= 0 ? 'buy' : 'sell'}>
+              오늘 {account.asset_change >= 0 ? '+' : ''}
+              {formatNumber(account.asset_change)}원 · 평가손익 {formatNumber(account.profit_loss)}원
+            </ThemedText>
+            {account.positions.map((p) => (
+              <View key={p.symbol} style={styles.row}>
+                <ThemedText style={{ flex: 1 }}>{p.symbol}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {p.quantity}주 · 평균 {formatNumber(p.average_price)}원
+                </ThemedText>
+              </View>
+            ))}
+            <ThemedText type="small" themeColor="textMuted">
+              {new Date(account.synced_at).toLocaleString('ko-KR')} 기준 (장중 10분마다 갱신)
+            </ThemedText>
+          </>
+        )}
       </Card>
 
       <Card>

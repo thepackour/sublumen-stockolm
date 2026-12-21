@@ -47,6 +47,7 @@ function Gate() {
         | { type?: string; analysis_id?: number }
         | undefined;
       if (data?.type === 'signal') router.navigate('/signals');
+      if (data?.type === 'order') router.navigate('/orders');
       if (data?.type === 'analysis' && data.analysis_id) {
         router.navigate({ pathname: '/analysis', params: { analysisId: String(data.analysis_id) } });
       }

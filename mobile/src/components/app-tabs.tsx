@@ -4,6 +4,7 @@ import { Colors } from '@/constants/theme';
 
 const dashboard = require('@/assets/images/tabIcons/dashboard.png');
 const signals = require('@/assets/images/tabIcons/signals.png');
+const orders = require('@/assets/images/tabIcons/orders.png');
 const analysis = require('@/assets/images/tabIcons/analysis.png');
 
 export default function AppTabs() {
@@ -25,6 +26,10 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="signals">
         <NativeTabs.Trigger.Label>신호</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="bell" src={signals} renderingMode="template" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="orders">
+        <NativeTabs.Trigger.Label>주문</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="checkmark.seal" src={orders} renderingMode="template" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="analysis">
         <NativeTabs.Trigger.Label>분석</NativeTabs.Trigger.Label>

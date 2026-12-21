@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.clients.expo_push_client import ExpoPushClient, PushMessage, PushResult
 from app.core.logger import logger
-from app.schemas.trading import Device, Signal
+from app.schemas.trading import Device, Order, Signal
 from app.services import audit
 
 _SIDE_LABEL = {"BUY": "매수", "SELL": "매도"}
@@ -18,7 +18,10 @@ class NotificationService:
     def __init__(self, push_client: ExpoPushClient):
         self.push = push_client
 
-    def _send(self, db: Session, user_id: int, title: str, body: str, data: dict) -> PushResult:
+    def _send(
+        self, db: Session, user_id: int, title: str, body: str, data: dict,
+        channel_id: str = "signals",
+    ) -> PushResult:
         devices = db.scalars(
             select(Device).where(Device.user_id == user_id, Device.active.is_(True))
         ).all()
@@ -32,7 +35,7 @@ class NotificationService:
                 title=title,
                 body=body,
                 data=data,
-                channel_id="signals",
+                channel_id=channel_id,
             )
             for device in devices
         ])
@@ -46,12 +49,15 @@ class NotificationService:
     def send(self, db: Session, user_id: int, title: str, body: str, data: dict) -> PushResult:
         return self._send(db, user_id, title, body, data)
 
-    def send_signal(self, db: Session, user_id: int, signal: Signal, config_name: str) -> PushResult:
+    def send_signal(
+        self, db: Session, user_id: int, signal: Signal, config_name: str,
+        note: str = "주문은 직접 판단해 주세요.",
+    ) -> PushResult:
         side = _SIDE_LABEL.get(signal.side, signal.side)
         title = f"{side} 신호 · {signal.symbol}"
         body = (
             f"[{config_name}] {signal.reason} "
-            f"종가 {signal.close_price:,.0f}. 주문은 직접 판단해 주세요."
+            f"종가 {signal.close_price:,.0f}. {note}"
         )
         result = self._send(
             db,
@@ -73,4 +79,30 @@ class NotificationService:
     def send_test(self, db: Session, user_id: int) -> PushResult:
         return self._send(
             db, user_id, "Stock-olm 테스트 알림", "알림이 잘 도착했습니다.", {"type": "test"}
+        )
+
+    def send_order_proposal(self, db: Session, order: Order, config_name: str) -> PushResult:
+        side = _SIDE_LABEL.get(order.side, order.side)
+        amount = order.quantity * (order.estimated_price or 0)
+        result = self._send(
+            db,
+            order.user_id,
+            f"{side} 승인 요청 · {order.symbol} {order.quantity}주",
+            f"[{config_name}] 약 {amount:,.0f}원 (모의투자). 앱에서 승인하면 다음 장 시작 뒤 시장가로 주문합니다.",
+            {"type": "order", "order_id": order.id, "symbol": order.symbol},
+        )
+        audit.record(
+            db, "worker", "order_proposal_notified", order.idempotency_key,
+            sent=result.sent, failed=result.failed,
+        )
+        db.commit()
+        return result
+
+    def send_order_update(self, db: Session, order: Order, title: str, body: str) -> PushResult:
+        return self._send(
+            db,
+            order.user_id,
+            title,
+            body,
+            {"type": "order", "order_id": order.id, "symbol": order.symbol},
         )

@@ -46,6 +46,27 @@ class Settings:
     SIGNAL_JOB_HOUR: int = int(os.getenv("SIGNAL_JOB_HOUR", "16"))
     SIGNAL_JOB_MINUTE: int = int(os.getenv("SIGNAL_JOB_MINUTE", "10"))
 
+    # 한국투자증권 Open API (stage 2: paper account only). Only the worker
+    # container gets these (backend/kis.env), so the API process cannot
+    # reach the broker at all.
+    KIS_ENV: str = os.getenv("KIS_ENV", "paper").strip().lower()
+    KIS_APP_KEY: str = os.getenv("KIS_APP_KEY", "")
+    KIS_APP_SECRET: str = os.getenv("KIS_APP_SECRET", "")
+    # Account number as shown in the KIS app: "12345678-01" or "1234567801".
+    KIS_ACCOUNT_NO: str = os.getenv("KIS_ACCOUNT_NO", "")
+    KIS_PAPER_URL: str = os.getenv(
+        "KIS_PAPER_URL", "https://openapivts.koreainvestment.com:29443"
+    )
+    # The paper API refuses calls closer than about 1 second (EGW00201).
+    KIS_MIN_INTERVAL_SECONDS: float = float(os.getenv("KIS_MIN_INTERVAL_SECONDS", "1.1"))
+
+    # Defaults the risk manager uses while a limit is not set in the app.
+    DEFAULT_MAX_ORDER_AMOUNT: float = float(os.getenv("DEFAULT_MAX_ORDER_AMOUNT", "1000000"))
+    DEFAULT_MAX_POSITIONS: int = int(os.getenv("DEFAULT_MAX_POSITIONS", "5"))
+    DEFAULT_MAX_WEIGHT_PER_SYMBOL: float = float(
+        os.getenv("DEFAULT_MAX_WEIGHT_PER_SYMBOL", "0.2")
+    )
+
     # Read-only public status page (/status). Off unless set to "true".
     PUBLIC_STATUS_ENABLED: bool = os.getenv("PUBLIC_STATUS_ENABLED", "false").lower() == "true"
     # Signals appear on the public page only this many days after the signal date.

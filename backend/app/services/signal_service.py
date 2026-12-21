@@ -99,7 +99,11 @@ class SignalService:
         prices = prices.loc[prices.index.date <= as_of]
         return evaluate_frame(strategy, parameters, prices)
 
-    def run_daily(self, db: Session, as_of: date | None = None) -> list[Signal]:
+    def run_daily(
+        self, db: Session, as_of: date | None = None, notify: bool = True
+    ) -> list[Signal]:
+        """Store today's signals. With notify=False the caller sends the pushes
+        (stage 2 turns signals into order proposals first)."""
         as_of = as_of or market_today()
         created: list[Signal] = []
         configs = db.scalars(
@@ -132,6 +136,8 @@ class SignalService:
                 if signal is not None:
                     created.append(signal)
 
+        if not notify:
+            return created
         for signal in created:
             config = db.get(StrategyConfig, signal.strategy_config_id)
             self.notifications.send_signal(db, config.user_id, signal, config.name)

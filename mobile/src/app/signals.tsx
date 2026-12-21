@@ -12,7 +12,7 @@ import { useToken } from '@/lib/auth';
 const STATUS_LABEL: Record<string, string> = {
   NEW: '알림 전',
   NOTIFIED: '알림 보냄',
-  APPROVED: '승인됨',
+  APPROVED: '주문 승인',
   REJECTED: '거절됨',
   EXPIRED: '만료',
 };
@@ -44,7 +44,7 @@ export default function SignalsScreen() {
   return (
     <Screen title="신호" refreshing={loading} onRefresh={load}>
       <ThemedText type="small" themeColor="textSecondary">
-        1단계에서는 신호만 알려 드리고 주문은 하지 않습니다. 주문 여부는 직접 판단해 주세요.
+        승인 매매(2단계)를 켜 두면 신호마다 주문 제안이 주문 탭에 올라옵니다. 꺼져 있으면 신호만 알려 드립니다.
       </ThemedText>
       <ErrorText message={error} />
       {!loading && signals.length === 0 && !error && (

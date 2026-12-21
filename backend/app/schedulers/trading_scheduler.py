@@ -117,7 +117,9 @@ def register_jobs(scheduler: BaseScheduler):
             kwargs={"final": True}, id="fill_sync_final", misfire_grace_time=60 * 60, **common,
         )
         scheduler.add_job(
-            account_sync_job, "cron", day_of_week="mon-fri", hour="8-16", minute="*/10",
+            # Every day, so a failed first sync (bad key, new account not
+            # active yet) is retried and the app shows the latest result.
+            account_sync_job, "cron", minute="*/10",
             id="account_sync", misfire_grace_time=300, **common,
         )
     scheduler.add_job(

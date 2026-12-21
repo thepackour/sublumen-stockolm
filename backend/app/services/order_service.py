@@ -32,6 +32,7 @@ from app.core.exceptions import ProjectException
 from app.core.logger import logger
 from app.schemas.trading import (
     AccountSnapshot,
+    BrokerStatus,
     Fill,
     Order,
     Position,
@@ -94,8 +95,12 @@ def account_from_balance(balance: Balance) -> risk_manager.Account:
 
 # ---- called by the API (no broker access) --------------------------------------
 
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def approve(db: Session, user_id: int, order: Order, now: datetime | None = None) -> Order:
-    now = now or datetime.now(timezone.utc)
+    now = now or utc_now()
     if order.status != "PROPOSED":
         raise ProjectException(ErrorCode.ORDER409_1)
     if aware(order.expires_at) and aware(order.expires_at) <= now:
@@ -139,6 +144,7 @@ class OrderService:
     ):
         self._broker_factory = broker_factory
         self._broker: KisClient | None = None
+        self._config_error: str | None = None
         self.notifications = notifications
         self._clock = clock
 
@@ -150,10 +156,18 @@ class OrderService:
         if self._broker is None:
             try:
                 self._broker = self._broker_factory()
+                self._config_error = None
             except ValueError as exc:
                 logger.error("KIS 설정 오류: %s", exc)
+                self._config_error = f"설정 오류: {exc}"
                 return None
         return self._broker
+
+    def _record_status(self, db: Session, ok: bool, message: str | None):
+        db.merge(BrokerStatus(
+            env=settings.KIS_ENV, ok=ok, message=message, checked_at=self.clock(),
+        ))
+        db.commit()
 
     # account ------------------------------------------------------------------
 
@@ -161,11 +175,15 @@ class OrderService:
         """Read the balance and store it. None when the broker is not reachable."""
         broker = self.broker
         if broker is None:
+            if self._config_error:
+                self._record_status(db, False, self._config_error)
             return None
         try:
             balance = broker.balance()
-        except (KisError, KisUncertainError) as exc:
+        except Exception as exc:  # also unexpected answers: keep the jobs alive
             logger.warning("KIS 잔고 조회 실패: %s", exc)
+            db.rollback()
+            self._record_status(db, False, f"잔고 조회 실패: {exc}"[:500])
             return None
         now = self.clock()
         snapshot = db.get(AccountSnapshot, ACCOUNT) or AccountSnapshot(account_type=ACCOUNT)
@@ -177,6 +195,7 @@ class OrderService:
         snapshot.asset_change = balance.asset_change
         snapshot.synced_at = now
         db.merge(snapshot)
+        db.merge(BrokerStatus(env=settings.KIS_ENV, ok=True, message=None, checked_at=now))
 
         held = {h.symbol: h for h in balance.holdings}
         for position in db.scalars(select(Position).where(Position.account_type == ACCOUNT)):

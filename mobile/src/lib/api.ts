@@ -126,6 +126,8 @@ export type TradingStatus = {
   broker_connected?: boolean;
   broker_synced_at?: string | null;
   pending_approvals?: number;
+  // null: the server worker has no KIS keys. Otherwise its last broker call.
+  broker_status?: { ok: boolean; message: string | null; checked_at: string } | null;
 };
 
 export type AutomationMode = 'SIGNAL_ONLY' | 'APPROVAL';

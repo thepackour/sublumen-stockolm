@@ -7,6 +7,7 @@ from app.schemas.trading import (
     AccountSnapshot,
     AgentRun,
     AnalysisSummary,
+    BrokerStatus,
     BrokerToken,
     AuditLog,
     Device,
@@ -24,6 +25,7 @@ from app.schemas.user import User
 __all__ = [
     "Base",
     "AccountSnapshot",
+    "BrokerStatus",
     "BrokerToken",
     "AgentRun",
     "AnalysisSummary",

@@ -168,9 +168,18 @@ export default function DashboardScreen() {
       <Card>
         <ThemedText type="smallBold">모의투자 계좌</ThemedText>
         {!account || !account.connected ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            아직 증권사(한국투자증권 모의투자)와 연결되지 않았습니다. 서버에 앱키를 넣으면 잔고가 표시됩니다.
-          </ThemedText>
+          <>
+            <ThemedText type="small" themeColor="textSecondary">
+              {status?.broker_status === null
+                ? '서버 worker에 한국투자증권 앱키가 없습니다. backend/kis.env를 넣고 worker를 다시 만들어 주세요.'
+                : '아직 한국투자증권 모의투자 잔고를 받지 못했습니다.'}
+            </ThemedText>
+            {status?.broker_status && !status.broker_status.ok && (
+              <ThemedText type="small" themeColor="bad">
+                {status.broker_status.message} ({new Date(status.broker_status.checked_at).toLocaleString('ko-KR')}, 10분마다 다시 시도)
+              </ThemedText>
+            )}
+          </>
         ) : (
           <>
             <ThemedText type="subtitle">{formatNumber(account.total_value)}원</ThemedText>

@@ -35,12 +35,19 @@ export function Button({
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
-  tone?: 'primary' | 'danger' | 'plain';
+  tone?: 'primary' | 'soft' | 'danger' | 'plain';
 }) {
   const theme = useTheme();
   const background =
-    tone === 'danger' ? theme.bad : tone === 'plain' ? 'transparent' : theme.accent;
-  const foreground = tone === 'plain' ? theme.textMuted : theme.onAccent;
+    tone === 'danger'
+      ? theme.bad
+      : tone === 'plain'
+        ? 'transparent'
+        : tone === 'soft'
+          ? theme.accentSoft
+          : theme.accent;
+  const foreground =
+    tone === 'plain' ? theme.textMuted : tone === 'soft' ? theme.accentText : theme.onAccent;
   return (
     <Pressable
       accessibilityRole="button"
@@ -54,6 +61,7 @@ export function Button({
           transform: [{ scale: pressed ? 0.97 : 1 }],
         },
         tone === 'plain' && styles.plainButton,
+        tone === 'soft' && styles.softButton,
       ]}>
       {loading ? (
         <ActivityIndicator color={foreground} />
@@ -194,6 +202,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  softButton: { borderWidth: 1, borderColor: c.borderStrong },
   plainButton: { minHeight: 44, paddingHorizontal: Spacing.two },
   input: {
     minHeight: 52,

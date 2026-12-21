@@ -15,6 +15,7 @@ from app.schemas.trading import (
     Position,
     RiskLimit,
     Signal,
+    StockAnalysis,
     StrategyConfig,
     WorkerHeartbeat,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "User",
     "StrategyConfig",
     "Signal",
+    "StockAnalysis",
     "Order",
     "Fill",
     "Position",

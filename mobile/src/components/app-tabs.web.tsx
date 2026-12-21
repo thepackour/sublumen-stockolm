@@ -14,16 +14,13 @@ export default function AppTabs() {
       <TabList asChild>
         <CustomTabList>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton>홈</TabButton>
+            <TabButton>대시보드</TabButton>
           </TabTrigger>
           <TabTrigger name="signals" href="/signals" asChild>
-            <TabButton>신호함</TabButton>
+            <TabButton>신호</TabButton>
           </TabTrigger>
           <TabTrigger name="orders" href="/orders" asChild>
             <TabButton>주문</TabButton>
-          </TabTrigger>
-          <TabTrigger name="strategies" href="/strategies" asChild>
-            <TabButton>전략</TabButton>
           </TabTrigger>
           <TabTrigger name="analysis" href="/analysis" asChild>
             <TabButton>분석</TabButton>

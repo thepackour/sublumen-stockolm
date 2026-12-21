@@ -2,8 +2,10 @@ import { NativeTabs } from 'expo-router/native-tabs';
 
 import { Colors } from '@/constants/theme';
 
-const home = require('@/assets/images/tabIcons/home.png');
-const explore = require('@/assets/images/tabIcons/explore.png');
+const dashboard = require('@/assets/images/tabIcons/dashboard.png');
+const signals = require('@/assets/images/tabIcons/signals.png');
+const orders = require('@/assets/images/tabIcons/orders.png');
+const analysis = require('@/assets/images/tabIcons/analysis.png');
 
 export default function AppTabs() {
   const colors = Colors.dark;
@@ -18,24 +20,20 @@ export default function AppTabs() {
         selected: { color: colors.accentText },
       }}>
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>홈</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="house" src={home} renderingMode="template" />
+        <NativeTabs.Trigger.Label>대시보드</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="square.grid.2x2" src={dashboard} renderingMode="template" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="signals">
-        <NativeTabs.Trigger.Label>신호함</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="bell" src={explore} renderingMode="template" />
+        <NativeTabs.Trigger.Label>신호</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="bell" src={signals} renderingMode="template" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="orders">
         <NativeTabs.Trigger.Label>주문</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="checkmark.seal" src={explore} renderingMode="template" />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="strategies">
-        <NativeTabs.Trigger.Label>전략</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="slider.horizontal.3" src={explore} renderingMode="template" />
+        <NativeTabs.Trigger.Icon sf="checkmark.seal" src={orders} renderingMode="template" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="analysis">
         <NativeTabs.Trigger.Label>분석</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="chart.xyaxis.line" src={explore} renderingMode="template" />
+        <NativeTabs.Trigger.Icon sf="chart.xyaxis.line" src={analysis} renderingMode="template" />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

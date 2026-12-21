@@ -106,7 +106,7 @@ export default function OrdersScreen() {
         <Card>
           <ThemedText type="smallBold">승인 매매가 꺼져 있습니다</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            홈에서 &apos;승인 매매&apos;를 켜면 신호가 나올 때 주문 제안을 받고, 승인한 것만 모의투자 계좌로
+            대시보드에서 &apos;승인 매매&apos;를 켜면 신호가 나올 때 주문 제안을 받고, 승인한 것만 모의투자 계좌로
             주문합니다.
           </ThemedText>
         </Card>

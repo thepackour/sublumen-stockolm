@@ -42,7 +42,7 @@ export default function SignalsScreen() {
   );
 
   return (
-    <Screen title="신호함" refreshing={loading} onRefresh={load}>
+    <Screen title="신호" refreshing={loading} onRefresh={load}>
       <ThemedText type="small" themeColor="textSecondary">
         승인 매매(2단계)를 켜 두면 신호마다 주문 제안이 주문 탭에 올라옵니다. 꺼져 있으면 신호만 알려 드립니다.
       </ThemedText>

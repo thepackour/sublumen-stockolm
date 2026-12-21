@@ -46,6 +46,9 @@ class NotificationService:
             db.commit()
         return result
 
+    def send(self, db: Session, user_id: int, title: str, body: str, data: dict) -> PushResult:
+        return self._send(db, user_id, title, body, data)
+
     def send_signal(
         self, db: Session, user_id: int, signal: Signal, config_name: str,
         note: str = "주문은 직접 판단해 주세요.",

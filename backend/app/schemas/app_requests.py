@@ -84,3 +84,23 @@ class SignalVerifyRequest(BaseModel):
         if (self.end_date - self.start_date).days > 366 * 3:
             raise ValueError("검증 기간은 3년 이내로 지정해 주세요.")
         return self
+
+
+class StockAnalysisRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=20)
+
+
+class ChatMessage(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class AnalysisChatRequest(BaseModel):
+    # The app keeps the conversation and sends it whole; the last one is the question.
+    messages: list[ChatMessage] = Field(min_length=1, max_length=30)
+
+    @model_validator(mode="after")
+    def _ends_with_question(self):
+        if self.messages[-1].role != "user":
+            raise ValueError("마지막 메시지는 질문이어야 합니다.")
+        return self

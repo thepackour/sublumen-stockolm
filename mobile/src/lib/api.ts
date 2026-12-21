@@ -17,6 +17,8 @@ type Options = {
   query?: Record<string, string | number | undefined>;
 };
 
+const REQUEST_TIMEOUT_MS = 60_000;
+
 let onUnauthorized: (() => void) | null = null;
 
 /** Called by the auth provider so an expired token logs the user out. */
@@ -34,15 +36,22 @@ export async function request<T>(path: string, options: Options = {}): Promise<T
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(url, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
     });
   } catch {
-    throw new ApiError(0, '서버에 연결할 수 없습니다. 네트워크와 서버 주소를 확인해 주세요.');
+    throw controller.signal.aborted
+      ? new ApiError(0, '서버 응답이 너무 늦습니다. 잠시 뒤 다시 시도해 주세요.')
+      : new ApiError(0, '서버에 연결할 수 없습니다. 네트워크와 서버 주소를 확인해 주세요.');
+  } finally {
+    clearTimeout(timer);
   }
 
   const text = await response.text();
@@ -198,23 +207,73 @@ export type StockSearchItem = {
   currency: string | null;
 };
 
-export type StockPrice = {
+export type StockOverview = {
   symbol: string;
+  name: string;
+  market: string;
+  is_domestic: boolean;
+  currency: string | null;
+  latest: {
+    date: string;
+    close: number;
+    change: number;
+    period_change: number | null;
+    period_high: number;
+    period_low: number;
+  } | null;
+  chart: { date: string; close: number }[];
+  financials: {
+    business_year: number;
+    statement: string;
+    accounts: { name: string; current: number | null; previous: number | null }[];
+    debt_ratio: number | null;
+  } | null;
+  news: { title: string; summary: string | null; url: string | null; published_at: string | null }[];
+};
+
+export type CandleInterval = 'day' | 'week' | 'month';
+
+export type Candle = {
   date: string;
   open: number;
   high: number;
   low: number;
   close: number;
   volume: number;
-  change: number;
+  ma5: number | null;
+  ma20: number | null;
+  ma60: number | null;
+  bb_upper: number | null;
+  bb_lower: number | null;
+  rsi: number | null;
 };
 
-export type TechnicalAnalysisResult = {
-  symbol: string;
-  strategy: string;
-  strategy_display_name: string;
-  latest: { date: string; close: number; signal: 'BUY' | 'SELL' | 'HOLD'; reason: string };
+export type AnalysisTone = 'good' | 'neutral' | 'bad';
+
+export type AnalysisCardData = {
+  key: string;
+  title: string;
+  label: string;
+  tone: AnalysisTone;
+  summary: string;
 };
+
+export type StockAnalysis = {
+  id: number;
+  symbol: string;
+  name: string;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  cards: AnalysisCardData[] | null;
+  detail: string | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+  valid_until: string | null;
+  valid: boolean;
+  reused?: boolean;
+};
+
+export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
 export const api = {
   login: (email: string, password: string, otp?: string) =>
@@ -274,14 +333,25 @@ export const api = {
 
   searchStocks: (token: string, query: string) =>
     request<StockSearchItem[]>('/api/v1/stocks', { token, query: { query, limit: 10 } }),
-  stockPrice: (token: string, symbol: string) =>
-    request<StockPrice>(`/api/v1/stocks/${encodeURIComponent(symbol)}/price`, { token }),
-  analyze: (token: string, symbol: string, strategy: string) =>
-    request<TechnicalAnalysisResult>('/api/v1/technical-analysis', {
+  stockOverview: (token: string, symbol: string) =>
+    request<StockOverview>(`/api/v1/stocks/${encodeURIComponent(symbol)}/overview`, { token }),
+
+  candles: (token: string, symbol: string, interval: CandleInterval) =>
+    request<{ symbol: string; interval: CandleInterval; candles: Candle[] }>(
+      `/api/v1/stocks/${encodeURIComponent(symbol)}/candles`,
+      { token, query: { interval } },
+    ),
+
+  analyses: (token: string, symbol?: string) =>
+    request<StockAnalysis[]>('/api/v1/analyses', { token, query: { symbol } }),
+  analysis: (token: string, id: number) =>
+    request<StockAnalysis>(`/api/v1/analyses/${id}`, { token }),
+  startAnalysis: (token: string, symbol: string) =>
+    request<StockAnalysis>('/api/v1/analyses', { method: 'POST', token, body: { symbol } }),
+  askAboutAnalysis: (token: string, id: number, messages: ChatTurn[]) =>
+    request<{ answer: string }>(`/api/v1/analyses/${id}/chat`, {
       method: 'POST',
       token,
-      body: { symbol, strategy, include_history: false },
+      body: { messages },
     }),
-  chat: (token: string, question: string) =>
-    request<{ answer: string }>('/api/v1/chat', { method: 'POST', token, body: { question } }),
 };

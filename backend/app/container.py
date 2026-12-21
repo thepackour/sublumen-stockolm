@@ -1,3 +1,4 @@
+import threading
 from datetime import timezone
 
 from app.ai.tools import (
@@ -15,6 +16,7 @@ from app.services.stock_search_service import StockSearchService
 from app.clients.gemini_embedding import EmbeddingClient
 from app.clients.news_client import NewsClient
 from app.core.config import settings
+from app.core.logger import logger
 from app.core.database import SessionLocal
 from app.repositories.news_keyword_repository import NewsKeywordRepository
 from app.repositories.corp_info_repository import CorpInfoRepository
@@ -31,6 +33,14 @@ from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 from app.services.signal_service import SignalService
 from app.services.technical_analysis_service import TechnicalAnalysisService
+from app.services.stock_overview_service import StockOverviewService
+from app.services.stock_analysis_service import StockAnalysisService
+
+
+def _analysis_llm():
+    # Imported lazily: the chat agent module builds its LLM client on import.
+    from app.ai.agent import llm
+    return llm
 
 
 def _load_kis_token() -> StoredToken | None:
@@ -134,6 +144,20 @@ class Container:
             self.news_embedding_service,
             self.stock_search_service,
         )
+        self.stock_overview_service = StockOverviewService(
+            self.stock_search_service,
+            self.fdr_client,
+            self.financial_statement_service,
+            self.news_repository,
+            self.news_client,
+        )
+        self.stock_analysis_service = StockAnalysisService(
+            SessionLocal,
+            self.stock_overview_service,
+            self.technical_analysis_service,
+            self.notification_service,
+            _analysis_llm,
+        )
 
         # tools
         self.stock_tool = StockTool(
@@ -159,7 +183,21 @@ class Container:
 
     def initialize(self):
         # self.news_keyword_repository.initialize()
-        pass
+        # Loading the stock list (KRX + NASDAQ) takes a while, and so does the
+        # DART company list on a fresh database. Do both in the background at
+        # startup so the first search or stock page is not the one that waits.
+        threading.Thread(target=self._warm_up, daemon=True, name="warm-up").start()
+
+    def _warm_up(self):
+        try:
+            self.stock_search_service.search("삼성전자", 1)
+        except Exception:
+            logger.exception("stock list warm-up failed")
+        try:
+            if self.corp_info_repository.find_by_stock_code("005930") is None:
+                self.financial_statement_service._refresh_corp_catalog_once()
+        except Exception:
+            logger.exception("DART company list warm-up failed")
 
     def shutdown(self):
         pass

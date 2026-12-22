@@ -27,8 +27,8 @@ TR_PRICE = "FHKST01010100"
 
 # Responses that mean the token is no longer accepted: issue a new one once.
 _TOKEN_ERRORS = {"EGW00121", "EGW00123"}
-# 초당 거래건수 초과: the paper server allows only about one call per second.
-_RATE_LIMITED = "EGW00201"
+# 초당 거래건수 초과 (gateway, and the paper ledger): retry after a pause.
+_RATE_LIMITED = {"EGW00201", "EGW00215"}
 
 
 class KisError(Exception):
@@ -203,7 +203,7 @@ class KisClient:
                 if code in _TOKEN_ERRORS and not renewed:
                     renewed = True
                     continue
-                if code == _RATE_LIMITED and attempt < 3:
+                if code in _RATE_LIMITED and attempt < 3:
                     # Refused before processing, so even an order is safe to retry.
                     self._sleep(1.5)
                     continue

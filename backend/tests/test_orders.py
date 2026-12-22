@@ -363,8 +363,11 @@ SIGNAL_DAY = date(2026, 12, 18)  # Friday
 
 
 @pytest.fixture
-def clock():
-    return Clock(datetime(2026, 12, 18, 16, 10, tzinfo=KST))
+def clock(monkeypatch):
+    clock = Clock(datetime(2026, 12, 18, 16, 10, tzinfo=KST))
+    # The approve API checks expiry against this clock too, not the real date.
+    monkeypatch.setattr(order_service, "utc_now", lambda: clock().astimezone(timezone.utc))
+    return clock
 
 
 @pytest.fixture
@@ -586,3 +589,32 @@ def test_settings_update_mode_and_limits(client):
 
     live = client.patch("/api/v1/trading/settings", json={"automation_mode": "LIVE_AUTO"}, headers=headers)
     assert live.status_code == 422
+
+
+def test_broker_status_is_shown_in_app_status(session_factory, push, clock, client):
+    class BrokenBroker(FakeBroker):
+        def balance(self):
+            raise KisError("유효하지 않은 AppKey입니다.", "EGW00103")
+
+    headers = login(client)
+    assert client.get("/api/v1/trading/status", headers=headers).json()["broker_status"] is None
+
+    service = OrderService(lambda: BrokenBroker(), NotificationService(push), clock=clock)
+    with session_factory() as db:
+        assert service.sync_account(db) is None
+    status = client.get("/api/v1/trading/status", headers=headers).json()
+    assert status["broker_status"]["ok"] is False
+    assert "EGW00103" in status["broker_status"]["message"]
+    assert status["broker_connected"] is False
+
+    def bad_config():
+        raise ValueError("KIS_ACCOUNT_NO는 8자리 또는 10자리 계좌번호여야 합니다")
+
+    with session_factory() as db:
+        OrderService(bad_config, NotificationService(push), clock=clock).sync_account(db)
+    assert "설정 오류" in client.get("/api/v1/trading/status", headers=headers).json()["broker_status"]["message"]
+
+    with session_factory() as db:
+        OrderService(lambda: FakeBroker(), NotificationService(push), clock=clock).sync_account(db)
+    status = client.get("/api/v1/trading/status", headers=headers).json()
+    assert status["broker_status"]["ok"] is True and status["broker_connected"] is True

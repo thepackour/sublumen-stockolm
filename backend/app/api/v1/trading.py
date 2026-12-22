@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.schemas.app_requests import TradingSettingsUpdateRequest
-from app.schemas.trading import AccountSnapshot, Order, RiskLimit, WorkerHeartbeat
+from app.core.config import settings
+from app.schemas.trading import AccountSnapshot, BrokerStatus, Order, RiskLimit, WorkerHeartbeat
 from app.schemas.user import User
 from app.services import audit
 from app.services.order_service import ACCOUNT, aware
@@ -103,6 +104,7 @@ def get_status(user: User = Depends(get_current_user), db: Session = Depends(get
     alive, beat_at = worker_heartbeat(db)
     risk = _risk(db, user)
     snapshot = db.get(AccountSnapshot, ACCOUNT)
+    broker = db.get(BrokerStatus, settings.KIS_ENV)
     pending = db.scalar(
         select(func.count()).select_from(Order).where(
             Order.user_id == user.id, Order.status == "PROPOSED"
@@ -117,4 +119,10 @@ def get_status(user: User = Depends(get_current_user), db: Session = Depends(get
         "broker_connected": snapshot is not None,
         "broker_synced_at": aware(snapshot.synced_at) if snapshot else None,
         "pending_approvals": pending or 0,
+        # None: the worker has no KIS keys. Otherwise the last call's result.
+        "broker_status": None if broker is None else {
+            "ok": broker.ok,
+            "message": broker.message,
+            "checked_at": aware(broker.checked_at),
+        },
     }

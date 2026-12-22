@@ -151,6 +151,20 @@ class BrokerToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class BrokerStatus(Base):
+    """Result of the worker's last broker call, so the app can show why it fails.
+
+    No row means the worker has no KIS keys at all (backend/kis.env missing).
+    """
+
+    __tablename__ = "broker_status"
+
+    env: Mapped[str] = mapped_column(String(10), primary_key=True)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskLimit(Base, TimestampMixin):
     """One row per user: kill switch, automation stage and risk limits."""
 

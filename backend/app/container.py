@@ -1,3 +1,4 @@
+import hashlib
 import threading
 from datetime import timezone
 
@@ -43,11 +44,17 @@ def _analysis_llm():
     return llm
 
 
+def _token_key() -> str:
+    """A token belongs to one app key: changing kis.env must not reuse the old one."""
+    digest = hashlib.sha256(f"{settings.KIS_ENV}:{settings.KIS_APP_KEY}".encode()).hexdigest()
+    return digest[:10]  # broker_tokens.env is VARCHAR(10)
+
+
 def _load_kis_token() -> StoredToken | None:
     from app.schemas.trading import BrokerToken
 
     with SessionLocal() as db:
-        row = db.get(BrokerToken, settings.KIS_ENV)
+        row = db.get(BrokerToken, _token_key())
         if row is None:
             return None
         expires_at = row.expires_at
@@ -61,7 +68,7 @@ def _save_kis_token(token: StoredToken) -> None:
 
     with SessionLocal() as db:
         db.merge(BrokerToken(
-            env=settings.KIS_ENV, access_token=token.access_token, expires_at=token.expires_at
+            env=_token_key(), access_token=token.access_token, expires_at=token.expires_at
         ))
         db.commit()
 

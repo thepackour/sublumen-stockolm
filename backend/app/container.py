@@ -27,6 +27,7 @@ from app.repositories.postgres_news_repository import NewsRepository
 from app.services.exchange_rate_service import ExchangeRateService
 from app.services.financial_agent import FinancialAgent
 from app.services.financial_statement_service import FinancialStatementService
+from app.services.hub_agent import HubAgent
 from app.services.news_agent import NewsAgent
 from app.services.news_collect_service import NewsCollectService
 from app.services.news_embedding_service import NewsEmbeddingService
@@ -61,6 +62,20 @@ def _agent_llm():
         max_retries=2,
         google_api_key=settings.GEMINI_API_KEY,
     )
+
+
+def build_hub_llm(model: str):
+    """The hub weighs opinions against each other, so it gets time to think.
+
+    No temperature: current Gemini models ignore it, and equal answers are
+    checked by asking again (see HubAgent).
+    """
+    common = dict(model=model, reasoning_effort="medium", timeout=90, max_retries=2)
+    if model.startswith("gpt"):
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(api_key=settings.OPENAI_API_KEY, **common)
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    return ChatGoogleGenerativeAI(google_api_key=settings.GEMINI_API_KEY, **common)
 
 
 def _token_key() -> str:
@@ -151,7 +166,10 @@ class Container:
             self.notification_service,
         )
         # Broker access is built lazily and only ever used by the worker.
-        self.order_service = OrderService(build_kis_client, self.notification_service)
+        self.order_service = OrderService(
+            build_kis_client, self.notification_service,
+            buy_danger=lambda symbol: self.news_agent.buy_danger(symbol),
+        )
         self.reconciliation_service = ReconciliationService(
             self.order_service, self.notification_service
         )
@@ -168,6 +186,7 @@ class Container:
         self.news_agent = NewsAgent(
             self.news_repository, self.financial_statement_service, _agent_llm
         )
+        self.hub_agent = HubAgent(lambda: build_hub_llm(settings.HUB_MODEL))
         self.news_query_service = NewsQueryService(
             self.news_repository,
             self.news_embedding_repository,

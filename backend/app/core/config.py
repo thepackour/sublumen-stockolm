@@ -64,6 +64,13 @@ class Settings:
     TECHNICAL_JOB_HOUR: int = int(os.getenv("TECHNICAL_JOB_HOUR", "16"))
     TECHNICAL_JOB_MINUTE: int = int(os.getenv("TECHNICAL_JOB_MINUTE", "5"))
 
+    # The hub reads the opinions and decides 매수/매도/유지. "false" goes back
+    # to orders made directly from the technical signals.
+    HUB_ENABLED: bool = os.getenv("HUB_ENABLED", "true").strip().lower() == "true"
+    # A Gemini model, or an OpenAI one ("gpt-..."). Compare: app.scripts.try_hub.
+    HUB_MODEL: str = os.getenv("HUB_MODEL", "") or GEMINI_MODEL
+    HUB_MAX_BUYS_PER_DAY: int = int(os.getenv("HUB_MAX_BUYS_PER_DAY", "2"))
+
     # 한국투자증권 Open API (stage 2: paper account only). Only the worker
     # container gets these (backend/kis.env), so the API process cannot
     # reach the broker at all.

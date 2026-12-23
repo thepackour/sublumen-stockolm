@@ -24,6 +24,7 @@ def order_dict(order: Order, opinions: list[dict] | None = None) -> dict:
     return {
         "id": order.id,
         "signal_id": order.signal_id,
+        "hub_decision_id": order.hub_decision_id,
         "account_type": order.account_type,
         "symbol": order.symbol,
         "side": order.side,

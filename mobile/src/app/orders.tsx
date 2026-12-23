@@ -112,8 +112,8 @@ export default function OrdersScreen() {
         <Card>
           <ThemedText type="smallBold">주문이 꺼져 있습니다</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            대시보드에서 &apos;승인 후 주문&apos;이나 &apos;자동 주문&apos;을 고르면 신호가 나올 때 모의투자
-            계좌로 주문합니다.
+            대시보드에서 &apos;승인 후 주문&apos;이나 &apos;자동 주문&apos;을 고르면 허브가 낸 매수·매도를 승인해
+            모의투자 계좌로 주문할 수 있습니다.
           </ThemedText>
         </Card>
       )}

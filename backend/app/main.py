@@ -13,6 +13,7 @@ from app.api.v1.devices import router as devices_router
 from app.api.v1.strategy_configs import router as strategy_configs_router
 from app.api.v1.signals import router as signals_router
 from app.api.v1.trading import router as trading_router
+from app.api.v1.hub import router as hub_router
 from app.api.v1.orders import router as orders_router
 from app.api.v1.reports import router as reports_router
 from app.api.v1.analyses import router as analyses_router
@@ -64,6 +65,7 @@ app.include_router(strategy_configs_router)
 app.include_router(signals_router)
 app.include_router(trading_router)
 app.include_router(orders_router)
+app.include_router(hub_router)
 app.include_router(reports_router)
 app.include_router(analyses_router)
 app.include_router(public_router)

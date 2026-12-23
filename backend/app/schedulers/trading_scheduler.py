@@ -10,13 +10,22 @@ from app.core.logger import logger
 from app.core.market_calendar import is_trading_day
 from sqlalchemy import func, select
 
-from app.schemas.trading import AgentReport, AgentRun, Order, RiskLimit, WorkerHeartbeat
+from app.schemas.trading import (
+    AgentReport,
+    AgentRun,
+    Order,
+    RiskLimit,
+    StrategyConfig,
+    WorkerHeartbeat,
+)
 from app.services.agent_activity import track
+from app.services.hub_agent import count_text
 from app.services.order_service import IN_FLIGHT
+from app.services.signal_service import market_today
 
 
 def news_job():
-    """Judge recent news of the watched stocks. Reference only, like the ones below."""
+    """Judge recent news of the watched stocks, for the hub."""
     with track(SessionLocal, "news") as run:
         with SessionLocal() as db:
             run.detail = container.news_agent.run(db)
@@ -25,7 +34,7 @@ def news_job():
 def financial_job():
     """Financial check of the watched stocks, before the 16:10 signal job.
 
-    Opinions are for reference only, so a failure here never holds up signals.
+    A failure here never holds up the signals; the hub is told what is missing.
     """
     with track(SessionLocal, "financial") as run:
         with SessionLocal() as db:
@@ -33,18 +42,37 @@ def financial_job():
 
 
 def sentiment_job():
-    """Mood of community posts about the watched stocks. Reference only, like above."""
+    """Mood of community posts about the watched stocks, for the hub."""
     with track(SessionLocal, "sentiment") as run:
         with SessionLocal() as db:
             run.detail = container.sentiment_agent.run(db)
 
 
 def technical_job():
-    """Chart check of the watched stocks. Reference only, like above; the signals
-    that make orders are computed separately in ``daily_signal_job``."""
+    """Chart check of the watched stocks, for the hub. The strategies' signals are
+    computed separately in ``daily_signal_job``."""
     with track(SessionLocal, "technical") as run:
         with SessionLocal() as db:
             run.detail = container.technical_agent.run(db)
+
+
+def _hub_decisions(signals: list) -> list | None:
+    """The hub's decisions of today; None when it is off."""
+    if not settings.HUB_ENABLED:
+        return None
+    today = market_today()
+    if not is_trading_day(today):
+        return []
+    with SessionLocal() as db:
+        decisions = container.hub_agent.run(db, today)
+        read = {(decision.user_id, decision.symbol) for decision in decisions}
+        for signal in signals:
+            signal = db.merge(signal)
+            config = db.get(StrategyConfig, signal.strategy_config_id)
+            if (config.user_id, signal.symbol) in read:
+                signal.status = "REVIEWED"
+        db.commit()
+    return decisions
 
 
 def daily_signal_job():
@@ -55,12 +83,19 @@ def daily_signal_job():
                 # as plain signal alerts otherwise.
                 signals = container.signal_service.run_daily(db, notify=False)
             technical.detail = f"신호 {len(signals)}건"
+        # The hub weighs these signals with the other opinions (HUB_ENABLED).
+        decisions = _hub_decisions(signals)
         # run_daily already skips everything while the kill switch is on;
         # the risk manager sizes and vetoes the stage-2 proposals here.
         with track(SessionLocal, "risk") as risk:
             with SessionLocal() as db:
                 paused = any(r.kill_switch for r in db.scalars(select(RiskLimit)))
-                orders = container.order_service.handle_new_signals(db, signals)
+                if decisions is None:
+                    orders = container.order_service.handle_new_signals(db, signals)
+                else:
+                    orders = container.order_service.handle_hub_decisions(
+                        db, [db.merge(decision) for decision in decisions]
+                    )
             proposed = sum(1 for o in orders if o.status in ("PROPOSED", "APPROVED"))
             vetoed = sum(1 for o in orders if o.status == "VETOED")
             if paused:
@@ -69,7 +104,7 @@ def daily_signal_job():
                 risk.detail = f"제안 {proposed}건 · 차단 {vetoed}건"
             else:
                 risk.detail = "통과"
-        hub.detail = "장 마감 판단 완료"
+        hub.detail = count_text(decisions) if decisions else "장 마감 판단 완료"
     logger.info("장 마감 신호 작업 완료: 신호 %d건, 주문 제안 %d건", len(signals), len(orders))
 
 

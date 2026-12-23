@@ -58,7 +58,8 @@ class Signal(Base, TimestampMixin):
     close_price: Mapped[float] = mapped_column(Float, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     indicators: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
-    # NEW -> NOTIFIED (stage 1); APPROVED / REJECTED / EXPIRED (stage 2)
+    # NEW -> NOTIFIED (stage 1); APPROVED / REJECTED / EXPIRED (stage 2).
+    # REVIEWED: the hub read it as one of its inputs.
     status: Mapped[str] = mapped_column(String(20), default="NEW", nullable=False)
     notified_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -100,6 +101,10 @@ class Order(Base, TimestampMixin):
     submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     filled_quantity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     average_fill_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Set when the hub decided this order; signal_id is then empty.
+    hub_decision_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("hub_decisions.id"), nullable=True
+    )
     # Stage 3: approved by the rules (PAPER_AUTO), not by the user.
     is_auto: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false"), nullable=False
@@ -310,7 +315,7 @@ class AgentReport(Base):
 
     A new row is written only when the opinion changes; ``checked_at`` moves on
     every run. Old rows stay, so past opinions can be compared with prices.
-    Opinions are for reference: nothing that creates or sizes orders reads them.
+    The hub reads them; the risk manager, which sizes orders, does not.
     """
 
     __tablename__ = "agent_reports"
@@ -333,6 +338,35 @@ class AgentReport(Base):
     checked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+
+
+class HubDecision(Base, TimestampMixin):
+    """The hub's decision on one stock for one day, with everything it read."""
+
+    __tablename__ = "hub_decisions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "symbol", "decision_date", name="uq_hub_decisions_day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    decision_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(4), nullable=False)  # BUY / SELL / HOLD
+    # AI | RULE (code left only HOLD) | DISAGREED (answers differed) | ERROR
+    source: Mapped[str] = mapped_column(String(10), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)  # 0-1
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[list] = mapped_column(JSON, default=list, nullable=False)  # [{"agent", "text"}]
+    close_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # {"items": all the hub was given, "answers": each vote}
+    data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    model: Mapped[str] = mapped_column(String(60), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(10), nullable=False)
+    # Why a BUY or SELL led to no order, e.g. the daily limit of new buys.
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # The order or alert for this decision was made; a second run skips it.
+    handled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AnalysisSummary(Base, TimestampMixin):

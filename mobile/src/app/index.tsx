@@ -105,7 +105,7 @@ export default function DashboardScreen() {
       }
       Alert.alert(
         '자동 주문 켜기',
-        `신호가 나오면 승인 없이 모의투자 계좌로 주문합니다. 실제 돈은 쓰지 않습니다.\n\n${limits}`,
+        `허브가 낸 주문은 성적을 확인할 때까지 이 모드에서도 승인해야 나갑니다. 허브를 끈 서버에서만 신호대로 자동 주문합니다. 실제 돈은 쓰지 않습니다.\n\n${limits}`,
         [
           { text: '취소', style: 'cancel' },
           { text: '켜기', onPress: () => void apply() },
@@ -114,7 +114,7 @@ export default function DashboardScreen() {
     } else if (mode === 'APPROVAL') {
       Alert.alert(
         '승인 매매 켜기',
-        '신호가 나오면 모의투자 계좌 주문 제안을 받습니다. 승인한 주문만 서버가 점검한 뒤 보냅니다.',
+        '허브가 매수나 매도로 정하면 모의투자 계좌 주문 제안을 받습니다. 승인한 주문만 서버가 점검한 뒤 보냅니다.',
         [
           { text: '취소', style: 'cancel' },
           { text: '켜기', onPress: () => void apply() },

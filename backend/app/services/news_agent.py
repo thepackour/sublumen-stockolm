@@ -34,6 +34,7 @@ MIN_ARTICLES = 3  # fewer say too little for "good" or "bad"
 THRESHOLD = 0.2
 MAX_SUMMARY_LENGTH = 200
 MAX_THEME_LENGTH = 60
+TONE_LABEL = {"positive": "좋은", "neutral": "중립", "negative": "나쁜"}
 # A halt or a delisting review can last months; a warning is news for a month.
 RISK_DAYS = 365
 CAUTION_DAYS = 30
@@ -200,6 +201,14 @@ class NewsAgent:
             raise
         return find_risks(rows, today)
 
+    def buy_danger(self, symbol: str) -> str | None:
+        """Why this stock must not be bought right now, from the disclosures alone."""
+        risks = self.disclosure_risks(symbol)
+        if risks is None:
+            return "공시를 확인할 수 없는 종목입니다"
+        serious, _ = risks
+        return " / ".join(risk.text for risk in serious) or None
+
     def _articles(self, symbol: str) -> list:
         articles, seen = [], set()
         for item in self.news.find_by_stock_ticker_since(
@@ -211,8 +220,8 @@ class NewsAgent:
                 articles.append(item)
         return articles[:MAX_ARTICLES]
 
-    def _label(self, symbol: str, articles: list) -> tuple[list[str], list[NewsTheme]]:
-        """(tones of the related articles, themes that point at one of them)."""
+    def _label(self, symbol: str, articles: list) -> tuple[dict[int, str], list[NewsTheme]]:
+        """(tone of each related article, themes that point at one of them)."""
         listing = [
             {
                 "id": number,
@@ -234,7 +243,7 @@ class NewsAgent:
         if len(tones) < len(articles) / 2:
             raise ValueError(f"기사 {len(articles)}개 중 {len(tones)}개만 분류됐습니다.")
         related = {number: tone for number, tone in tones.items() if tone != "unrelated"}
-        return list(related.values()), [theme for theme in output.themes if theme.id in related]
+        return related, [theme for theme in output.themes if theme.id in related]
 
     def assess(self, symbol: str) -> Opinion | None:
         """None when there is neither an article nor a DART record to look at."""
@@ -249,7 +258,7 @@ class NewsAgent:
         serious, cautions = risks or ([], [])
 
         articles = self._articles(symbol)
-        tones, themes, article_error = [], [], None
+        tones, themes, article_error = {}, [], None
         if articles:
             try:
                 tones, themes = self._label(symbol, articles)
@@ -270,9 +279,10 @@ class NewsAgent:
         )
 
     def _opinion(
-            self, articles, tones, themes, serious, cautions,
+            self, articles, related, themes, serious, cautions,
             disclosures_checked: bool, disclosures_failed: bool,
     ) -> Opinion:
+        tones = list(related.values())
         total = len(tones)
         positive, negative = tones.count("positive"), tones.count("negative")
         score = round((positive - negative) / total, 2) if total else 0.0
@@ -326,6 +336,12 @@ class NewsAgent:
                 "disclosures_checked": disclosures_checked,
                 "serious": [asdict(risk) for risk in serious],
                 "cautions": [asdict(risk) for risk in cautions],
+                # What the agent looks at again when the hub asks about it.
+                "facts": [
+                    *(f"공시 {risk.date}: {risk.title}" for risk in [*serious, *cautions]),
+                    *(f"{TONE_LABEL[tone]} 기사: {_clean(articles[number].title)}"
+                      for number, tone in related.items()),
+                ],
             },
         )
 

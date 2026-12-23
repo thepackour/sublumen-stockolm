@@ -107,6 +107,10 @@ def init_db():
         connection.execute(text(
             "ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_auto BOOLEAN NOT NULL DEFAULT false"
         ))
+        connection.execute(text(
+            "ALTER TABLE orders ADD COLUMN IF NOT EXISTS "
+            "hub_decision_id INTEGER REFERENCES hub_decisions(id)"
+        ))
         for column in (
             "auto_halted_at TIMESTAMP WITH TIME ZONE",
             "auto_halt_reason TEXT",

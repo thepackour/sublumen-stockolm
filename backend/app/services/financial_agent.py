@@ -335,11 +335,12 @@ class FinancialAgent:
             raise
         if latest is None:
             return None
-        opinion = judge(latest, annual)
+        opinion, facts = judge(latest, annual), list_facts(latest, annual)
+        opinion.data["facts"] = [fact.text for fact in facts]
         if self.llm_factory is None:
             return opinion
         return interpret(
-            self.llm_factory, ROLE, list_facts(latest, annual), opinion, _footer(latest),
+            self.llm_factory, ROLE, facts, opinion, _footer(latest),
             previous, locked=opinion.data["critical"],
         )
 

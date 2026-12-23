@@ -116,6 +116,22 @@ export type Signal = {
   opinions?: AgentOpinion[];
 };
 
+/** The hub's decision on one stock for one day. */
+export type HubDecision = {
+  id: number;
+  symbol: string;
+  decision_date: string;
+  action: Side | 'HOLD';
+  action_label: string;
+  source: 'AI' | 'RULE' | 'DISAGREED' | 'ERROR';
+  confidence: number;
+  summary: string;
+  evidence: { agent: string; text: string }[];
+  /** Why a 매수 or 매도 led to no order. */
+  note: string | null;
+  created_at: string;
+};
+
 export type StrategyConfig = {
   id: number;
   name: string;
@@ -372,6 +388,9 @@ export const api = {
 
   signals: (token: string, limit = 50) =>
     request<Signal[]>('/api/v1/signals', { token, query: { limit } }),
+
+  hubDecisions: (token: string, limit = 50) =>
+    request<HubDecision[]>('/api/v1/hub/decisions', { token, query: { limit } }),
 
   strategies: (token: string) =>
     request<StrategyMeta[]>('/api/v1/technical-analysis/strategies', { token }),

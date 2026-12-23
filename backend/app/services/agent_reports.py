@@ -20,8 +20,8 @@ from app.services.agent_activity import AGENTS
 VERDICT_LABEL = {"POSITIVE": "긍정", "NEUTRAL": "중립", "NEGATIVE": "주의"}
 MAX_REASONS = 3
 KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
-# A mood is old news the next day; a financial report stays the newest one.
-MAX_AGE = {"sentiment": timedelta(hours=24)}
+# News and moods are old the next day; a financial report stays the newest one.
+MAX_AGE = {"news": timedelta(hours=24), "sentiment": timedelta(hours=24)}
 
 
 @dataclass

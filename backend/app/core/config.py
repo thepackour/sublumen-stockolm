@@ -49,6 +49,9 @@ class Settings:
     SIGNAL_JOB_HOUR: int = int(os.getenv("SIGNAL_JOB_HOUR", "16"))
     SIGNAL_JOB_MINUTE: int = int(os.getenv("SIGNAL_JOB_MINUTE", "10"))
 
+    # News judgment (stored articles + DART disclosures) of the watched stocks.
+    NEWS_JOB_HOUR: int = int(os.getenv("NEWS_JOB_HOUR", "15"))
+    NEWS_JOB_MINUTE: int = int(os.getenv("NEWS_JOB_MINUTE", "40"))
     # Financial (DART) check of the watched stocks, before the signal job.
     FINANCIAL_JOB_HOUR: int = int(os.getenv("FINANCIAL_JOB_HOUR", "15"))
     FINANCIAL_JOB_MINUTE: int = int(os.getenv("FINANCIAL_JOB_MINUTE", "50"))

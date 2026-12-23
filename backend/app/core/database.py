@@ -4,7 +4,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
+from app.core.logger import logger
 from app.schemas import Base
+from app.schemas.news_embedding import NewsEmbedding
 
 
 def get_database_url() -> str:
@@ -40,6 +42,27 @@ def get_db():
         db.close()
 
 
+def _match_embedding_dimensions(connection):
+    """Resize news_embedding.embedding when the model's vector size changed.
+
+    Vectors of another model cannot be converted or compared, so old rows are
+    dropped. The news stays, and the worker embeds it again.
+    """
+    wanted = NewsEmbedding.__table__.c.embedding.type.dim
+    # pgvector keeps the number of dimensions in atttypmod.
+    current = connection.scalar(text(
+        "SELECT atttypmod FROM pg_attribute "
+        "WHERE attrelid = to_regclass('news_embedding') AND attname = 'embedding'"
+    ))
+    if current == wanted:
+        return
+    deleted = connection.execute(text("DELETE FROM news_embedding")).rowcount
+    connection.execute(text(
+        f"ALTER TABLE news_embedding ALTER COLUMN embedding TYPE vector({wanted})"
+    ))
+    logger.info("뉴스 임베딩 차원 변경: %s -> %s, 이전 임베딩 %d개 삭제", current, wanted, deleted)
+
+
 def init_db():
     if engine.dialect.name != "postgresql":
         Base.metadata.create_all(bind=engine)
@@ -53,6 +76,7 @@ def init_db():
         # does not have until the extension is created.
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         Base.metadata.create_all(bind=connection)
+        _match_embedding_dimensions(connection)
 
         # ``create_all`` creates missing tables but does not alter tables that
         # already exist.  These columns replaced the former stock relation, so

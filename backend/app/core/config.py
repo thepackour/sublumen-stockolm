@@ -7,6 +7,8 @@ if os.getenv("ENV") != "docker":
 
 class Settings:
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    # News embeddings (search over stored news).
+    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     DATABASE_URL: str = os.getenv(
         "DB_URL",

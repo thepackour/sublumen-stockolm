@@ -15,7 +15,7 @@ from app.clients.jongto_client import JongtoClient
 from app.clients.kis_client import KisClient, StoredToken
 from app.clients.fdr_client import FdrClient
 from app.services.stock_search_service import StockSearchService
-from app.clients.gemini_embedding import EmbeddingClient
+from app.clients.openai_embedding import EmbeddingClient
 from app.clients.news_client import NewsClient
 from app.core.config import settings
 from app.core.logger import logger

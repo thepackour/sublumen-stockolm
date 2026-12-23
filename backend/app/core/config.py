@@ -59,6 +59,11 @@ class Settings:
     SENTIMENT_JOB_HOUR: int = int(os.getenv("SENTIMENT_JOB_HOUR", "15"))
     SENTIMENT_JOB_MINUTE: int = int(os.getenv("SENTIMENT_JOB_MINUTE", "55"))
 
+    # Chart check. After the close, so that today's price is in; just before the
+    # signal job, so that its orders can show the opinion.
+    TECHNICAL_JOB_HOUR: int = int(os.getenv("TECHNICAL_JOB_HOUR", "16"))
+    TECHNICAL_JOB_MINUTE: int = int(os.getenv("TECHNICAL_JOB_MINUTE", "5"))
+
     # 한국투자증권 Open API (stage 2: paper account only). Only the worker
     # container gets these (backend/kis.env), so the API process cannot
     # reach the broker at all.

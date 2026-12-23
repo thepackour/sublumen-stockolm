@@ -39,6 +39,14 @@ def sentiment_job():
             run.detail = container.sentiment_agent.run(db)
 
 
+def technical_job():
+    """Chart check of the watched stocks. Reference only, like above; the signals
+    that make orders are computed separately in ``daily_signal_job``."""
+    with track(SessionLocal, "technical") as run:
+        with SessionLocal() as db:
+            run.detail = container.technical_agent.run(db)
+
+
 def daily_signal_job():
     with track(SessionLocal, "hub") as hub:
         with track(SessionLocal, "technical") as technical:
@@ -151,13 +159,14 @@ def register_jobs(scheduler: BaseScheduler):
         ("news", news_job, settings.NEWS_JOB_HOUR, settings.NEWS_JOB_MINUTE),
         ("financial", financial_job, settings.FINANCIAL_JOB_HOUR, settings.FINANCIAL_JOB_MINUTE),
         ("sentiment", sentiment_job, settings.SENTIMENT_JOB_HOUR, settings.SENTIMENT_JOB_MINUTE),
+        ("technical", technical_job, settings.TECHNICAL_JOB_HOUR, settings.TECHNICAL_JOB_MINUTE),
     )
     with SessionLocal() as db:
         already_ran = set(db.scalars(select(AgentRun.agent).distinct()))
-        # The hourly collection is recorded as "news" too, so runs do not tell
-        # whether the judgment has been made before; its opinions do.
-        if not db.scalar(select(AgentReport.id).where(AgentReport.agent == "news").limit(1)):
-            already_ran.discard("news")
+        # News collection and signals are recorded under these names too, so
+        # runs do not tell whether an opinion was made before; the opinions do.
+        have_opinions = set(db.scalars(select(AgentReport.agent).distinct()))
+        already_ran -= {"news", "technical"} - have_opinions
     for agent, job, hour, minute in opinion_jobs:
         scheduler.add_job(
             job,

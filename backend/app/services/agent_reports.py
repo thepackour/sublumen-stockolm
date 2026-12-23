@@ -20,8 +20,8 @@ from app.services.agent_activity import AGENTS
 VERDICT_LABEL = {"POSITIVE": "긍정", "NEUTRAL": "중립", "NEGATIVE": "주의"}
 MAX_REASONS = 3
 KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
-# News and moods are old the next day; a financial report stays the newest one.
-MAX_AGE = {"news": timedelta(hours=24), "sentiment": timedelta(hours=24)}
+# News, moods and charts are old the next day; a financial report stays the newest one.
+MAX_AGE = {agent: timedelta(hours=24) for agent in ("news", "sentiment", "technical")}
 
 
 @dataclass
@@ -41,7 +41,7 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _latest(db: Session, agent: str, symbol: str) -> AgentReport | None:
+def latest(db: Session, agent: str, symbol: str) -> AgentReport | None:
     return db.scalar(
         select(AgentReport)
         .where(AgentReport.agent == agent, AgentReport.symbol == symbol)
@@ -54,7 +54,7 @@ def save(db: Session, agent: str, symbol: str, opinion: Opinion) -> AgentReport:
     """Store the opinion, or only move ``checked_at`` when nothing changed."""
     now = datetime.now(timezone.utc)
     values = opinion.as_dict()
-    row = _latest(db, agent, symbol)
+    row = latest(db, agent, symbol)
     if row is None or any(getattr(row, key) != value for key, value in values.items()):
         row = AgentReport(agent=agent, symbol=symbol, created_at=now, **values)
         db.add(row)
@@ -132,12 +132,12 @@ def opinions_at(db: Session, items: list[tuple[str, datetime]]) -> list[list[dic
         by_symbol.setdefault(row.symbol, []).append(row)
     result = []
     for symbol, when in items:
-        latest: dict[str, AgentReport] = {}
+        newest: dict[str, AgentReport] = {}
         for row in by_symbol.get(symbol, []):
             age = _aware(when) - _aware(row.created_at)
             if timedelta(0) <= age <= MAX_AGE.get(row.agent, timedelta.max):
-                latest[row.agent] = row
-        result.append([to_dict(latest[agent]) for agent in AGENTS if agent in latest])
+                newest[row.agent] = row
+        result.append([to_dict(newest[agent]) for agent in AGENTS if agent in newest])
     return result
 
 

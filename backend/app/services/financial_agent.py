@@ -1,19 +1,22 @@
 """Financial agent: is the company healthy, judging by its DART reports?
 
-The verdict comes from fixed rules, not an LLM: the inputs are numbers, the
-same report always gives the same answer, and the rules can later be checked
-against past reports. The explanation is written for a beginner.
+Fixed rules read the numbers and give a first verdict. An LLM then explains
+what the numbers mean together and may move the verdict by one step, but never
+away from "주의" when a rule found a critical problem. Written for a beginner.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Callable
 
 from sqlalchemy.orm import Session
 
 from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
+from app.schemas.trading import AgentReport
 from app.services import agent_reports
+from app.services.agent_interpreter import Fact, interpret
 from app.services.agent_reports import KRX_SYMBOL, MAX_REASONS, Opinion
 
 AGENT = "financial"
@@ -37,6 +40,14 @@ PROFIT_DROP = -30
 PROFIT_RISE = 10
 REVENUE_DROP = -10
 REVENUE_RISE = 5
+
+
+ROLE = """너는 회사의 재무제표만 보는 재무 분석 전문가다. 주가나 뉴스는 다른 담당이 본다.
+아래는 한 회사가 금융감독원에 낸 보고서에서 뽑은 숫자와 특징이다.
+- 이익이 한 번 좋아지거나 나빠진 것인지, 여러 해 이어진 흐름인지 구분한다.
+- 매출과 이익이 다르게 움직이면 그 뜻을 설명한다.
+- 이익이 늘어도 빚이 빠르게 늘었다면 함께 본다.
+"""
 
 
 @dataclass(frozen=True)
@@ -70,6 +81,7 @@ class Finding:
     points: int
     text: str
     critical: bool = False
+    kind: str | None = None  # set when the hub must not buy (자본잠식)
 
 
 def _amount(value) -> float | None:
@@ -171,9 +183,9 @@ def find_problems_and_strengths(latest: Report, annual: Report | None) -> tuple[
         findings.append(Finding(1, f"매출이 1년 전보다 {growth:.0f}% 늘었어요"))
 
     if equity is not None and equity <= 0:
-        findings.append(Finding(-4, "빚이 가진 재산보다 많아요 (완전 자본잠식)", critical=True))
+        findings.append(Finding(-4, "빚이 가진 재산보다 많아요 (완전 자본잠식)", critical=True, kind="capital"))
     elif equity is not None and capital and equity < capital:
-        findings.append(Finding(-3, "쌓인 적자로 처음 모은 자본금까지 줄었어요 (자본잠식)", critical=True))
+        findings.append(Finding(-3, "쌓인 적자로 처음 모은 자본금까지 줄었어요 (자본잠식)", critical=True, kind="capital"))
 
     current_assets, current_debt = latest.amount("유동자산"), latest.amount("유동부채")
     debt_ratio = _ratio(debt, equity)
@@ -207,8 +219,44 @@ def find_problems_and_strengths(latest: Report, annual: Report | None) -> tuple[
         "debt_ratio_before": None if debt_ratio_before is None else round(debt_ratio_before, 1),
         "current_ratio": None if current_ratio is None else round(current_ratio, 1),
         "financial_company": is_financial_company,
+        "critical": any(finding.critical for finding in findings),
+        "serious": [
+            {"kind": finding.kind, "text": finding.text, "url": latest.url}
+            for finding in findings if finding.kind
+        ],
     }
     return findings, data
+
+
+def list_facts(latest: Report, annual: Report | None) -> list[Fact]:
+    """What the rules found, then the plain numbers behind it."""
+    findings, data = find_problems_and_strengths(latest, annual)
+    facts = [Fact(finding.text, finding.points, latest.url) for finding in findings]
+    for name, key in (("매출", "revenue"), ("본업 이익(영업이익)", "operating_profit")):
+        now, before = data[key], data[f"{key}_before"]
+        if now is not None:
+            compared = f", 1년 전 같은 기간에는 {_won(before)}" if before is not None else ""
+            facts.append(Fact(f"{name}이 {_won(now)}{compared}이에요", url=latest.url))
+    yearly = [
+        f"{annual.year - ago}년 {_won(value)}"
+        for ago, value in enumerate(data["yearly_operating_profit"]) if value is not None
+    ]
+    if len(yearly) > 1:
+        facts.append(Fact(f"최근 {len(yearly)}년의 본업 이익은 {', '.join(reversed(yearly))}이에요", url=annual.url))
+    if data["financial_company"]:
+        facts.append(Fact("은행이나 보험 같은 금융회사로 보여서 빚의 비율은 따지지 않았어요"))
+    elif data["debt_ratio"] is not None:
+        before = data["debt_ratio_before"]
+        compared = f"이고, 전에는 {before:.0f}%였어요" if before is not None else "예요"
+        facts.append(Fact(
+            f"빚이 자기 돈의 {data['debt_ratio']:.0f}%{compared}", url=latest.url
+        ))
+    if data["current_ratio"] is not None:
+        facts.append(Fact(
+            f"1년 안에 쓸 수 있는 돈이 1년 안에 갚을 빚의 {data['current_ratio']:.0f}%예요",
+            url=latest.url,
+        ))
+    return facts
 
 
 def judge(latest: Report, annual: Report | None) -> Opinion:
@@ -236,7 +284,7 @@ def judge(latest: Report, annual: Report | None) -> Opinion:
     parts = [lead]
     if shown:
         parts.append(". ".join(finding.text for finding in shown) + ".")
-    parts.append(f"{latest.basis} 기준이고, 참고용 의견이에요.")
+    parts.append(_footer(latest))
     return Opinion(
         verdict=verdict,
         confidence=round(confidence, 2),
@@ -247,9 +295,17 @@ def judge(latest: Report, annual: Report | None) -> Opinion:
     )
 
 
+def _footer(latest: Report) -> str:
+    return f"{latest.basis} 기준이고, 참고용 의견이에요."
+
+
 class FinancialAgent:
 
-    def __init__(self, financial_statement_service, today=None):
+    def __init__(
+            self, financial_statement_service, today=None,
+            llm_factory: Callable[[], object] | None = None,
+    ):
+        self.llm_factory = llm_factory
         self.statements = financial_statement_service
         self.today = today or date.today
 
@@ -257,7 +313,7 @@ class FinancialAgent:
         result = self.statements.get_key_financial_accounts(symbol, year, kind)
         return parse_report(year, kind, result.get("items") or [])
 
-    def assess(self, symbol: str) -> Opinion | None:
+    def assess(self, symbol: str, previous: AgentReport | None = None) -> Opinion | None:
         """Judge the newest filed report. None when DART has none (ETF, US stock)."""
         if not KRX_SYMBOL.match(symbol):
             return None
@@ -277,8 +333,18 @@ class FinancialAgent:
             if exc.code == ErrorCode.FS404_1.code:  # not a company DART knows
                 return None
             raise
-        return judge(latest, annual) if latest else None
+        if latest is None:
+            return None
+        opinion = judge(latest, annual)
+        if self.llm_factory is None:
+            return opinion
+        return interpret(
+            self.llm_factory, ROLE, list_facts(latest, annual), opinion, _footer(latest),
+            previous, locked=opinion.data["critical"],
+        )
 
     def run(self, db: Session) -> str:
         """Check every watched stock and return a short public result."""
-        return agent_reports.run_watched(db, AGENT, self.assess)
+        return agent_reports.run_watched(
+            db, AGENT, lambda symbol: self.assess(symbol, agent_reports.latest(db, AGENT, symbol))
+        )

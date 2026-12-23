@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.clients.expo_push_client import ExpoPushClient, PushMessage, PushResult
 from app.core.logger import logger
-from app.schemas.trading import Device, Order, Signal
+from app.schemas.trading import Device, HubDecision, Order, Signal
 from app.services import agent_reports, audit
 
 _SIDE_LABEL = {"BUY": "매수", "SELL": "매도"}
@@ -76,6 +76,16 @@ class NotificationService:
         )
         db.commit()
         return result
+
+    def send_hub_decision(self, db: Session, decision: HubDecision) -> PushResult:
+        """A BUY or SELL of the hub that did not become an order."""
+        return self._send(
+            db,
+            decision.user_id,
+            f"허브 판단: {_SIDE_LABEL[decision.action]} · {decision.symbol}",
+            f"{decision.summary} {decision.note}.",
+            {"type": "hub", "decision_id": decision.id, "symbol": decision.symbol},
+        )
 
     def send_test(self, db: Session, user_id: int) -> PushResult:
         return self._send(

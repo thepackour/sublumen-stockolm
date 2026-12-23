@@ -1,7 +1,7 @@
 """Opinions of the analysis agents, in one shared format (``agent_reports``).
 
-They are shown next to signals and orders for reference. Orders are still
-decided only by the technical rules and the risk manager.
+They are shown next to signals and orders, and the hub reads them to decide.
+Only the risk manager sizes orders.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class Opinion:
         return asdict(self)
 
 
-def _aware(value: datetime) -> datetime:
+def aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
@@ -134,7 +134,7 @@ def opinions_at(db: Session, items: list[tuple[str, datetime]]) -> list[list[dic
     for symbol, when in items:
         newest: dict[str, AgentReport] = {}
         for row in by_symbol.get(symbol, []):
-            age = _aware(when) - _aware(row.created_at)
+            age = aware(when) - aware(row.created_at)
             if timedelta(0) <= age <= MAX_AGE.get(row.agent, timedelta.max):
                 newest[row.agent] = row
         result.append([to_dict(newest[agent]) for agent in AGENTS if agent in newest])

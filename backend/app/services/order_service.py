@@ -1,8 +1,9 @@
 """Roadmap stages 2 and 3: orders on the KIS paper account.
 
-Flow (no LLM anywhere in it):
+Flow (no LLM in this file):
 
-1. After the close the worker turns each new signal into an order proposal.
+1. After the close the worker turns each BUY or SELL of the hub into an order
+   proposal (or each technical signal, with HUB_ENABLED=false).
    The risk manager sizes it and may veto it. The user gets a push.
 2. The user approves or rejects in the app. The API only changes the status;
    it has no broker keys and never sends orders.
@@ -13,7 +14,8 @@ Flow (no LLM anywhere in it):
 Stage 3 (PAPER_AUTO) skips step 2: a proposal that passes the risk manager is
 approved at once (``is_auto``), and can be cancelled in the app until it is
 sent. Automatic orders also need that day's holdings check
-(``reconciliation_service``) to have passed.
+(``reconciliation_service``) to have passed. Orders of the hub always wait for
+the user, in PAPER_AUTO too, until its record has been reviewed.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.clients.kis_client import (
@@ -41,6 +43,7 @@ from app.schemas.trading import (
     AccountSnapshot,
     BrokerStatus,
     Fill,
+    HubDecision,
     Order,
     Position,
     Reconciliation,
@@ -167,12 +170,15 @@ class OrderService:
         broker_factory: Callable[[], KisClient | None],
         notifications: NotificationService,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        buy_danger: Callable[[str], str | None] | None = None,
     ):
+        """``buy_danger(symbol)``: reason not to buy, asked just before a hub order."""
         self._broker_factory = broker_factory
         self._broker: KisClient | None = None
         self._config_error: str | None = None
         self.notifications = notifications
         self._clock = clock
+        self._buy_danger = buy_danger
         self._closed_day: date | None = None  # broker said: not a business day
 
     def today(self) -> date:
@@ -272,7 +278,12 @@ class OrderService:
                     note="증권사 연결이 안 되어 주문은 만들지 못했습니다.",
                 )
                 continue
-            order = self._propose(db, signal, config, risk, account_from_balance(balance))
+            order = self._propose(
+                db, key=f"signal:{signal.id}", risk=risk, account=account_from_balance(balance),
+                symbol=signal.symbol, side=signal.side, price=signal.close_price,
+                reason=signal.reason, day=signal.signal_date,
+                is_auto=risk.automation_mode == PAPER_AUTO, signal_id=signal.id,
+            )
             if order is None:
                 continue
             created.append(order)
@@ -288,23 +299,97 @@ class OrderService:
                 )
         return created
 
+    def handle_hub_decisions(self, db: Session, decisions: list[HubDecision]) -> list[Order]:
+        """Turn the hub's BUY and SELL into proposals, or alerts in SIGNAL_ONLY mode.
+
+        The user has to approve each one, whatever the automation mode is.
+        """
+        actions = [d for d in decisions if d.action in _SIDE and d.handled_at is None]
+        if not actions:
+            return []
+        created: list[Order] = []
+        balance: Balance | None = None
+        balance_read = False
+        # Sells first, then the buys the hub is most sure of.
+        for decision in sorted(actions, key=lambda d: (d.action != "SELL", -d.confidence, d.id)):
+            risk = risk_for(db, decision.user_id)
+            order = None
+            if risk.automation_mode not in risk_manager.ORDER_MODES:
+                decision.note = "알림만 받는 모드라 주문은 만들지 않았어요"
+            else:
+                if not balance_read:
+                    balance, balance_read = self.sync_account(db), True
+                decision.note = self._hub_obstacle(db, decision, balance)
+                if decision.note is None:
+                    account = account_from_balance(balance)
+                    price = decision.close_price or self._price_from(balance, decision.symbol)
+                    order = self._propose(
+                        db, key=f"hub:{decision.id}", risk=risk, account=account,
+                        symbol=decision.symbol, side=decision.action, price=price,
+                        reason=decision.summary, day=decision.decision_date,
+                        is_auto=False, hub_decision_id=decision.id,
+                    )
+            if order is not None:
+                created.append(order)
+                if order.status == "VETOED":
+                    decision.note = f"리스크 관리에서 막았어요: {order.veto_reason}"
+            decision.handled_at = self.clock()
+            db.commit()
+            if order is not None and order.status == "PROPOSED":
+                self.notifications.send_order_proposal(db, order, "허브 판단")
+            else:
+                self.notifications.send_hub_decision(db, decision)
+        return created
+
+    @staticmethod
+    def _price_from(balance: Balance, symbol: str) -> float:
+        return next((h.current_price for h in balance.holdings if h.symbol == symbol), 0.0)
+
+    def _hub_obstacle(self, db: Session, decision: HubDecision, balance: Balance | None) -> str | None:
+        """Why this decision gets no order at all, or None."""
+        if balance is None:
+            return "증권사 연결이 안 되어 주문은 만들지 못했어요"
+        if db.scalar(select(Order.id).where(
+            Order.user_id == decision.user_id, Order.symbol == decision.symbol,
+            Order.status.in_(OPEN_STATUSES + IN_FLIGHT),
+        )) is not None:
+            return "이 종목에 아직 끝나지 않은 주문이 있어 새로 만들지 않았어요"
+        if decision.action == "BUY":
+            buys = db.scalar(
+                select(func.count()).select_from(Order)
+                .join(HubDecision, Order.hub_decision_id == HubDecision.id)
+                .where(
+                    HubDecision.user_id == decision.user_id,
+                    HubDecision.decision_date == decision.decision_date,
+                    Order.side == "BUY", Order.status != "VETOED",
+                )
+            )
+            if buys >= settings.HUB_MAX_BUYS_PER_DAY:
+                return f"새로 사는 주문은 하루 {settings.HUB_MAX_BUYS_PER_DAY}건까지라 만들지 않았어요"
+        return None
+
     def _propose(
         self,
         db: Session,
-        signal: Signal,
-        config: StrategyConfig,
+        *,
+        key: str,
         risk: RiskLimit,
         account: risk_manager.Account,
+        symbol: str,
+        side: str,
+        price: float,
+        reason: str,
+        day: date,
+        is_auto: bool,
+        signal_id: int | None = None,
+        hub_decision_id: int | None = None,
     ) -> Order | None:
-        key = f"signal:{signal.id}"
         if db.scalar(select(Order.id).where(Order.idempotency_key == key)) is not None:
             return None
         limits = risk_manager.Limits.from_risk(risk)
-        price = signal.close_price
-        quantity = risk_manager.size_order(signal.side, signal.symbol, price, limits, account)
-        is_auto = risk.automation_mode == PAPER_AUTO
+        quantity = risk_manager.size_order(side, symbol, price, limits, account)
         decision = risk_manager.evaluate(
-            signal.side, signal.symbol, quantity, price, limits, account,
+            side, symbol, quantity, price, limits, account,
             risk.kill_switch, risk.automation_mode,
             is_auto=is_auto, auto_halted=risk.auto_halted_at is not None,
         )
@@ -312,19 +397,19 @@ class OrderService:
             status = "VETOED"
         else:
             status = "APPROVED" if is_auto else "PROPOSED"
-        side = _SIDE.get(signal.side, signal.side)
         order = Order(
             idempotency_key=key,
-            signal_id=signal.id,
-            user_id=config.user_id,
+            signal_id=signal_id,
+            hub_decision_id=hub_decision_id,
+            user_id=risk.user_id,
             account_type=ACCOUNT,
-            symbol=signal.symbol,
-            side=signal.side,
+            symbol=symbol,
+            side=side,
             order_type="MARKET",
             quantity=quantity,
             estimated_price=price,
             reason=(
-                f"{signal.reason} → {side} {quantity}주 "
+                f"{reason} → {_SIDE.get(side, side)} {quantity}주 "
                 f"(종가 {price:,.0f}원 기준 약 {quantity * price:,.0f}원)"
             ),
             status=status,
@@ -332,7 +417,7 @@ class OrderService:
             approved_at=self.clock() if status == "APPROVED" else None,
             veto_reason=decision.veto_reason,
             risk_checks=decision.as_list(),
-            expires_at=proposal_expiry(signal.signal_date),
+            expires_at=proposal_expiry(day),
         )
         db.add(order)
         db.flush()
@@ -393,6 +478,16 @@ class OrderService:
         for order in sorted(approved, key=lambda o: (o.side != "SELL", o.id)):
             if self._closed_day == self.today():
                 break
+            if order.side == "BUY" and order.hub_decision_id is not None:
+                # News can break between the decision and the opening.
+                try:
+                    danger = self._buy_danger(order.symbol) if self._buy_danger else None
+                except Exception as exc:
+                    logger.warning("%s 공시 재확인 실패, 다음 회차에 다시 시도: %s", order.symbol, exc)
+                    continue
+                if danger:
+                    self._veto(db, order, danger)
+                    continue
             try:
                 price = broker.current_price(order.symbol)
             except (KisError, KisUncertainError) as exc:
@@ -409,14 +504,7 @@ class OrderService:
             )
             order.risk_checks = decision.as_list()
             if not decision.approved:
-                order.status = "VETOED"
-                order.veto_reason = decision.veto_reason
-                audit.record(db, "worker", "order_vetoed", order.idempotency_key, veto=decision.veto_reason)
-                db.commit()
-                self.notifications.send_order_update(
-                    db, order, f"주문 취소 · {order.symbol}",
-                    f"주문 직전 점검에서 막았습니다: {decision.veto_reason}",
-                )
+                self._veto(db, order, decision.veto_reason)
                 continue
             # Mark first, so a crash after sending can never send it twice.
             if not _claim(
@@ -434,6 +522,16 @@ class OrderService:
                 if order.side == "BUY":
                     account.cash -= order.quantity * price * risk_manager.CASH_BUFFER
         return sent
+
+    def _veto(self, db: Session, order: Order, reason: str):
+        """Stop an approved order right before sending; not if it was just cancelled."""
+        if not _claim(db, order, ("APPROVED",), status="VETOED", veto_reason=reason):
+            return
+        audit.record(db, "worker", "order_vetoed", order.idempotency_key, veto=reason)
+        db.commit()
+        self.notifications.send_order_update(
+            db, order, f"주문 취소 · {order.symbol}", f"주문 직전 점검에서 막았습니다: {reason}",
+        )
 
     def _auto_ready(self, db: Session, order: Order) -> bool:
         """Automatic orders wait for today's holdings check, and while halted."""

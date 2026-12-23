@@ -54,7 +54,7 @@ class Interpretation(BaseModel):
     evidence: list[int] = Field(description="가장 중요한 사실 번호 1~3개")
 
 
-def _numbers(text: str) -> set[float]:
+def numbers_in(text: str) -> set[float]:
     return {float(number) for number in NUMBER.findall(text.replace(",", ""))}
 
 
@@ -63,7 +63,7 @@ def _check(output: Interpretation, facts: list[Fact], rule: Opinion, locked: boo
     summary = output.summary.strip()
     if not summary or len(summary) > MAX_SUMMARY_LENGTH:
         raise ValueError(f"해석 길이가 맞지 않습니다 ({len(summary)}자).")
-    invented = _numbers(summary) - _numbers(" ".join(fact.text for fact in facts))
+    invented = numbers_in(summary) - numbers_in(" ".join(fact.text for fact in facts))
     if invented:
         raise ValueError(f"자료에 없는 숫자가 있습니다: {sorted(invented)}")
     if ADVICE.search(summary):
@@ -96,7 +96,9 @@ def interpret(
     if previous is not None and previous.data.get("interpretation_key") == key:
         return Opinion(
             previous.verdict, previous.confidence, previous.explanation,
-            previous.basis, previous.reasons, previous.data,
+            previous.basis, previous.reasons,
+            # The full facts, which opinions stored by older versions lack.
+            {**previous.data, **{k: v for k, v in rule.data.items() if k == "facts"}},
         )
     try:
         output = llm_factory().with_structured_output(Interpretation).invoke(prompt)

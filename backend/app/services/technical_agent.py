@@ -170,7 +170,7 @@ def judge(facts: list[Fact], data: dict) -> Opinion:
         ),
         basis=basis,
         reasons=[{"text": fact.text, "url": None} for fact in shown],
-        data={**data, "score": score},
+        data={**data, "score": score, "facts": [fact.text for fact in facts]},
     )
 
 

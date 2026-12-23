@@ -107,7 +107,7 @@ export function SideBadge({ side }: { side: 'BUY' | 'SELL' | 'HOLD' }) {
       ? [theme.buy, theme.buySoft, '매수']
       : side === 'SELL'
         ? [theme.sell, theme.sellSoft, '매도']
-        : [theme.textMuted, theme.backgroundSelected, '관망'];
+        : [theme.textMuted, theme.backgroundSelected, '유지'];
   return (
     <View style={[styles.badge, { backgroundColor: background }]}>
       <ThemedText type="smallBold" style={{ color }}>

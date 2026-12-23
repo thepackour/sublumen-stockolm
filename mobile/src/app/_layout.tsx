@@ -46,7 +46,7 @@ function Gate() {
       const data = response?.notification.request.content.data as
         | { type?: string; analysis_id?: number }
         | undefined;
-      if (data?.type === 'signal') router.navigate('/signals');
+      if (data?.type === 'signal' || data?.type === 'hub') router.navigate('/signals');
       if (data?.type === 'order' || data?.type === 'weekly_report') router.navigate('/orders');
       if (data?.type === 'reconciliation') router.navigate('/');
       if (data?.type === 'analysis' && data.analysis_id) {

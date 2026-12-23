@@ -116,6 +116,10 @@ class WeeklyReportService:
                 Signal.signal_date >= start, Signal.signal_date <= end,
             )
         ).all()
+        # Signals the hub read are not missed orders: it may have chosen 유지.
+        unanswered = set(db.scalars(
+            select(Signal.id).where(Signal.id.in_(signals), Signal.status != "REVIEWED")
+        )) if signals else set()
         ordered = set(db.scalars(
             select(Order.signal_id).where(Order.signal_id.in_(signals))
         )) if signals else set()
@@ -126,7 +130,7 @@ class WeeklyReportService:
 
         return {
             "signals": len(signals),
-            "signals_without_order": len([s for s in signals if s not in ordered]),
+            "signals_without_order": len([s for s in unanswered if s not in ordered]),
             "orders": len(orders),
             "auto_orders": sum(1 for order in orders if order.is_auto),
             "filled": count("FILLED"),

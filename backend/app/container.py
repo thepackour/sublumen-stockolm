@@ -39,6 +39,7 @@ from app.services.reconciliation_service import ReconciliationService
 from app.services.weekly_report_service import WeeklyReportService
 from app.services.sentiment_agent import SentimentAgent
 from app.services.signal_service import SignalService
+from app.services.technical_agent import TechnicalAgent
 from app.services.technical_analysis_service import TechnicalAnalysisService
 from app.services.stock_overview_service import StockOverviewService
 from app.services.stock_analysis_service import StockAnalysisService
@@ -50,8 +51,8 @@ def _analysis_llm():
     return llm
 
 
-def _labelling_llm():
-    # Temperature 0: the same texts should get the same labels.
+def _agent_llm():
+    # Temperature 0: the same texts should get the same answer.
     from langchain_google_genai import ChatGoogleGenerativeAI
     return ChatGoogleGenerativeAI(
         model=settings.GEMINI_MODEL,
@@ -159,10 +160,13 @@ class Container:
             self.dart_client,
             self.corp_info_repository,
         )
-        self.financial_agent = FinancialAgent(self.financial_statement_service)
-        self.sentiment_agent = SentimentAgent(JongtoClient(), _labelling_llm)
+        self.financial_agent = FinancialAgent(
+            self.financial_statement_service, llm_factory=_agent_llm
+        )
+        self.technical_agent = TechnicalAgent(self.technical_analysis_service, _agent_llm)
+        self.sentiment_agent = SentimentAgent(JongtoClient(), _agent_llm)
         self.news_agent = NewsAgent(
-            self.news_repository, self.financial_statement_service, _labelling_llm
+            self.news_repository, self.financial_statement_service, _agent_llm
         )
         self.news_query_service = NewsQueryService(
             self.news_repository,

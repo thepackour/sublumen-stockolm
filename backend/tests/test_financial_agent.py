@@ -138,7 +138,7 @@ def test_run_stores_changes_only_and_reports_failures(session_factory):
     with session_factory() as db:
         db.add(Position(account_type="PAPER", symbol="000660", quantity=1))
         db.commit()
-        symbols = agent.watched_symbols(db)
+        symbols = agent_reports.watched_symbols(db)
         assert "000660" in symbols
         detail = agent.run(db)
         assert detail == f"{len(symbols)}종목 점검"

@@ -6,22 +6,17 @@ against past reports. The explanation is written for a beginner.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
-from app.core.logger import logger
-from app.schemas.trading import Position, StrategyConfig
 from app.services import agent_reports
-from app.services.agent_reports import MAX_REASONS, Opinion
+from app.services.agent_reports import KRX_SYMBOL, MAX_REASONS, Opinion
 
 AGENT = "financial"
-KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
 VIEWER_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
 
 # report type -> (month and day the period ends, name)
@@ -284,43 +279,6 @@ class FinancialAgent:
             raise
         return judge(latest, annual) if latest else None
 
-    @staticmethod
-    def watched_symbols(db: Session) -> list[str]:
-        """Stocks in an enabled strategy, plus those held in the account."""
-        symbols = {
-            symbol.strip().upper()
-            for config in db.scalars(select(StrategyConfig).where(
-                StrategyConfig.enabled.is_(True), StrategyConfig.deleted_at.is_(None)
-            ))
-            for symbol in config.symbols
-        }
-        symbols.update(db.scalars(select(Position.symbol).where(Position.quantity > 0)))
-        return sorted(symbols)
-
     def run(self, db: Session) -> str:
         """Check every watched stock and return a short public result."""
-        checked = caution = missing = failed = 0
-        last_error: Exception | None = None
-        for symbol in self.watched_symbols(db):
-            try:
-                opinion = self.assess(symbol)
-            except Exception as exc:
-                logger.exception("재무 점검 실패: %s", symbol)
-                failed, last_error = failed + 1, exc
-                continue
-            if opinion is None:
-                missing += 1
-                continue
-            agent_reports.save(db, AGENT, symbol, opinion)
-            checked += 1
-            caution += opinion.verdict == "NEGATIVE"
-        if last_error is not None and not checked:
-            raise last_error  # e.g. a wrong DART key: show the run as failed
-        parts = [f"{checked}종목 점검"]
-        if caution:
-            parts.append(f"주의 {caution}")
-        if missing:
-            parts.append(f"자료 없음 {missing}")
-        if failed:
-            parts.append(f"실패 {failed}")
-        return " · ".join(parts)
+        return agent_reports.run_watched(db, AGENT, self.assess)

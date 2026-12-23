@@ -5,17 +5,23 @@ decided only by the technical rules and the risk manager.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Callable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.schemas.trading import AgentReport
+from app.core.logger import logger
+from app.schemas.trading import AgentReport, Position, StrategyConfig
 from app.services.agent_activity import AGENTS
 
 VERDICT_LABEL = {"POSITIVE": "긍정", "NEUTRAL": "중립", "NEGATIVE": "주의"}
 MAX_REASONS = 3
+KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
+# A mood is old news the next day; a financial report stays the newest one.
+MAX_AGE = {"sentiment": timedelta(hours=24)}
 
 
 @dataclass
@@ -57,6 +63,48 @@ def save(db: Session, agent: str, symbol: str, opinion: Opinion) -> AgentReport:
     return row
 
 
+def watched_symbols(db: Session) -> list[str]:
+    """Stocks in an enabled strategy, plus those held in the account."""
+    symbols = {
+        symbol.strip().upper()
+        for config in db.scalars(select(StrategyConfig).where(
+            StrategyConfig.enabled.is_(True), StrategyConfig.deleted_at.is_(None)
+        ))
+        for symbol in config.symbols
+    }
+    symbols.update(db.scalars(select(Position.symbol).where(Position.quantity > 0)))
+    return sorted(symbols)
+
+
+def run_watched(db: Session, agent: str, assess: Callable[[str], Opinion | None]) -> str:
+    """Store the agent's opinion on every watched stock; return a public result."""
+    checked = caution = missing = failed = 0
+    last_error: Exception | None = None
+    for symbol in watched_symbols(db):
+        try:
+            opinion = assess(symbol)
+        except Exception as exc:
+            logger.exception("%s 점검 실패: %s", AGENTS[agent][0], symbol)
+            failed, last_error = failed + 1, exc
+            continue
+        if opinion is None:
+            missing += 1
+            continue
+        save(db, agent, symbol, opinion)
+        checked += 1
+        caution += opinion.verdict == "NEGATIVE"
+    if last_error is not None and not checked:
+        raise last_error  # e.g. a wrong key or a blocked site: show the run as failed
+    parts = [f"{checked}종목 점검"]
+    if caution:
+        parts.append(f"주의 {caution}")
+    if missing:
+        parts.append(f"자료 없음 {missing}")
+    if failed:
+        parts.append(f"실패 {failed}")
+    return " · ".join(parts)
+
+
 def to_dict(row: AgentReport) -> dict:
     return {
         "agent": row.agent,
@@ -86,7 +134,8 @@ def opinions_at(db: Session, items: list[tuple[str, datetime]]) -> list[list[dic
     for symbol, when in items:
         latest: dict[str, AgentReport] = {}
         for row in by_symbol.get(symbol, []):
-            if _aware(row.created_at) <= _aware(when):
+            age = _aware(when) - _aware(row.created_at)
+            if timedelta(0) <= age <= MAX_AGE.get(row.agent, timedelta.max):
                 latest[row.agent] = row
         result.append([to_dict(latest[agent]) for agent in AGENTS if agent in latest])
     return result

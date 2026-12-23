@@ -25,6 +25,13 @@ def financial_job():
             run.detail = container.financial_agent.run(db)
 
 
+def sentiment_job():
+    """Mood of community posts about the watched stocks. Reference only, like above."""
+    with track(SessionLocal, "sentiment") as run:
+        with SessionLocal() as db:
+            run.detail = container.sentiment_agent.run(db)
+
+
 def daily_signal_job():
     with track(SessionLocal, "hub") as hub:
         with track(SessionLocal, "technical") as technical:
@@ -133,23 +140,28 @@ def register_jobs(scheduler: BaseScheduler):
         coalesce=True,
         max_instances=1,
     )
-    scheduler.add_job(
-        financial_job,
-        "cron",
-        day_of_week="mon-fri",
-        hour=settings.FINANCIAL_JOB_HOUR,
-        minute=settings.FINANCIAL_JOB_MINUTE,
-        id="financial",
-        replace_existing=True,
-        misfire_grace_time=60 * 60,
-        coalesce=True,
-        max_instances=1,
+    opinion_jobs = (
+        ("financial", financial_job, settings.FINANCIAL_JOB_HOUR, settings.FINANCIAL_JOB_MINUTE),
+        ("sentiment", sentiment_job, settings.SENTIMENT_JOB_HOUR, settings.SENTIMENT_JOB_MINUTE),
     )
     with SessionLocal() as db:
-        never_ran = db.scalar(select(AgentRun.id).where(AgentRun.agent == "financial").limit(1)) is None
-    if never_ran:
-        # First start with this agent: do not wait for the next weekday.
-        scheduler.add_job(financial_job, id="financial_first", misfire_grace_time=None)
+        already_ran = set(db.scalars(select(AgentRun.agent).distinct()))
+    for agent, job, hour, minute in opinion_jobs:
+        scheduler.add_job(
+            job,
+            "cron",
+            day_of_week="mon-fri",
+            hour=hour,
+            minute=minute,
+            id=agent,
+            replace_existing=True,
+            misfire_grace_time=60 * 60,
+            coalesce=True,
+            max_instances=1,
+        )
+        if agent not in already_ran:
+            # First start with this agent: do not wait for the next weekday.
+            scheduler.add_job(job, id=f"{agent}_first", misfire_grace_time=None)
     # Broker jobs. They do nothing until KIS keys are configured.
     if settings.KIS_APP_KEY:
         common = dict(replace_existing=True, coalesce=True, max_instances=1)

@@ -1,16 +1,25 @@
+from __future__ import annotations
+
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 
 from typing_extensions import deprecated
 
 from app.clients.news_client import NewsClient
+from app.core.exceptions import ProjectException
 from app.core.logger import logger
+from app.dto.StockInfo import StockInfo
 from app.repositories.news_keyword_repository import NewsKeywordRepository
 from app.repositories.postgres_news_embedding_repository import NewsEmbeddingRepository
 from app.repositories.postgres_news_repository import NewsRepository
+from app.schemas.news_keyword import NewsKeyword
 from app.services.crawlers.crawler_factory import CrawlerFactory
 from app.services.news_embedding_service import NewsEmbeddingService
 from app.services.stock_search_service import StockSearchService
+
+
+# news.title and news.url are VARCHAR(255).
+NEWS_COLUMN_LENGTH = 255
 
 
 class NewsCollectService:
@@ -77,36 +86,78 @@ class NewsCollectService:
         return {"news_count": len(saved_news), "embeddings_count": len(embeddings)}
 
     def collect_news_with_priority(self, priority: int) -> dict:
+        """Collect for the keywords registered with this priority."""
         targets = self.news_keyword_repository.find_targets_by_priority(priority)
-        news = []
-        for target in targets:
-            data = self.news_client.get_news_by_news_keyword(target)
+        return self._collect([(t.keyword, self._find_stock(t.keyword)) for t in targets])
 
-            stock = self._find_stock(target.keyword)
-            if not stock:
-                logger.info(
-                    "collect_news_with_priority: No related stocks with the keyword (%s)\n",
-                    target
-                )
+    def collect_news_for_symbols(self, symbols: list[str]) -> dict:
+        """Collect for stocks, searching by their names."""
+        targets = []
+        for symbol in symbols:
+            try:
+                stock = self.stock_search_service.find_by_symbol(symbol)
+            except ProjectException:
+                logger.warning("뉴스 수집: 모르는 종목 코드라 건너뜁니다 (%s)", symbol)
+                continue
+            targets.append((stock.name, stock))
+        return self._collect(targets)
 
-            for item in data:
-                news.append(
-                    {
-                        "title": item["title"],
-                        "content": item["description"], # 크롤러 도입하면 바꿀 예정
-                        "summary": item["description"],
-                        "url": item["originallink"],
-                        "published_at": parsedate_to_datetime(item["pubDate"]),
-                        "stock_ticker": None if stock is None else stock.symbol,
-                        "stock_name": None if stock is None else stock.name,
-                    }
+    def _collect(self, targets: list[tuple[str, StockInfo | None]]) -> dict:
+        """Search, store and embed. One bad keyword or article does not stop the rest."""
+        news, failed, last_error = [], 0, None
+        for keyword, stock in targets:
+            try:
+                items = self.news_client.get_news_by_news_keyword(
+                    NewsKeyword(keyword=keyword)
                 )
+            except Exception as exc:
+                logger.exception("뉴스 검색 실패 (%s)", keyword)
+                failed, last_error = failed + 1, exc
+                continue
+            rows = (self._to_row(item, stock) for item in items)
+            news.extend(row for row in rows if row is not None)
+        if last_error is not None and failed == len(targets):
+            raise last_error  # e.g. a wrong API key: show the run as failed
+
         saved_news = self.news_repository.save_all(news)
-        embeddings = []
-        for n in saved_news: embeddings.extend(self.news_embedding_service.embed_news(n))
+        embeddings, not_embedded = [], 0
+        for n in saved_news:
+            try:
+                embeddings.extend(self.news_embedding_service.embed_news(n))
+            except Exception:
+                logger.exception("뉴스 임베딩 실패 (%s)", n.url)
+                not_embedded += 1
         self.news_embedding_repository.save_all(embeddings)
 
-        return {"news_count": len(saved_news), "embeddings_count": len(embeddings)}
+        return {
+            "news_count": len(saved_news),
+            "embeddings_count": len(embeddings),
+            "failed_keywords": failed,
+            "not_embedded": not_embedded,
+        }
+
+    @staticmethod
+    def _to_row(item: dict, stock: StockInfo | None) -> dict | None:
+        """A news table row, or None when the article cannot be stored."""
+        url = item.get("originallink") or item.get("link")
+        title = item.get("title")
+        if not title or not url or len(url) > NEWS_COLUMN_LENGTH:
+            logger.info("뉴스 수집: 저장할 수 없는 기사를 건너뜁니다 (%s)", url)
+            return None
+        try:
+            published_at = parsedate_to_datetime(item["pubDate"])
+        except (KeyError, TypeError, ValueError):
+            logger.info("뉴스 수집: 날짜를 읽을 수 없는 기사를 건너뜁니다 (%s)", url)
+            return None
+        return {
+            "title": title[:NEWS_COLUMN_LENGTH],
+            "content": item.get("description"),  # 크롤러 도입하면 바꿀 예정
+            "summary": item.get("description"),
+            "url": url,
+            "published_at": published_at,
+            "stock_ticker": None if stock is None else stock.symbol,
+            "stock_name": None if stock is None else stock.name,
+        }
 
     def _find_stock(self, keyword: str):
         try:

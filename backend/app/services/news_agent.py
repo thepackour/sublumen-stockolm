@@ -56,7 +56,7 @@ def _rule(kind: str, text: str, found: str, over: str) -> RiskRule:
 # Matched against titles without spaces and punctuation. For each rule the
 # newest matching title decides, so a lifted halt no longer counts.
 SERIOUS_RULES = (
-    _rule("delisting", "상장폐지 관련 심사나 결정 공시가 있어요",
+    _rule("delisting", "상장폐지와 관련된 공시가 있어요",
           r"상장폐지|상장적격성|개선기간", r"상장유지|제외|미해당|사유해소|대상아님"),
     _rule("halt", "주식 거래가 정지됐다는 공시가 있어요",
           r"매매거래정지", r"정지(기간)?해제|재개"),
@@ -65,7 +65,9 @@ SERIOUS_RULES = (
     _rule("embezzlement", "횡령·배임 관련 공시가 있어요",
           r"횡령|배임", r"무혐의|혐의없음"),
     _rule("insolvency", "부도나 회생·파산 관련 공시가 있어요",
-          r"부도|회생절차|파산|은행거래정지", r"종결|기각|취하|해소|부도해제"),
+          r"^(?!.*피보증).*(부도|회생절차|파산|은행거래정지)", r"종결|기각|취하|해소|부도해제"),
+    _rule("default", "빚을 약속대로 갚지 못했다는 공시가 있어요",
+          r"기한이익의?상실|원리금(미지급|연체)", r"해소|철회|취하"),
     _rule("audit", "회계감사에서 문제가 있었다는 공시가 있어요",
           r"의견거절|부적정|비적정", r"해소"),
     _rule("capital", "적자로 자본금까지 줄었다는 공시(자본잠식)가 있어요",
@@ -75,6 +77,9 @@ CAUTION_RULES = (
     ("관리종목으로 지정될 우려가 있다는 공시가 있어요", re.compile(r"관리종목.*우려")),
     ("거래소가 투자에 주의하라고 알린 종목이에요", re.compile(r"투자(경고|위험|주의환기)종목")),
     ("공시 의무를 어겨 거래소의 지적을 받았어요", re.compile(r"불성실공시")),
+    ("빚보증을 서 준 회사가 회생이나 파산을 신청했어요", re.compile(r"피보증.*(회생절차|파산)")),
+    ("최대주주의 주식이 압류됐다는 공시가 있어요", re.compile(r"최대주주.*압류")),
+    ("회사 경영권을 두고 소송이 벌어졌어요", re.compile(r"경영권분쟁")),
     ("새 주식을 찍어 돈을 모으기로 했어요", re.compile(r"유상증자결정")),
     ("주식 수나 자본금을 줄이기로 했어요(감자)", re.compile(r"감자결정")),
     ("나중에 주식으로 바뀔 수 있는 빚을 내기로 했어요",
@@ -85,7 +90,7 @@ IGNORED = re.compile(
     r"자회사의|종속회사|사실무근|부인|신주인수권증권|신주인수권증서|채권상장폐지|사채권?상장폐지"
 )
 ROUTINE_HALT = re.compile(r"분할|병합|전자등록|중요내용공시")
-LIFTED = re.compile(r"해제")
+LIFTED = re.compile(r"해제|철회|미지정|취하|기각")
 
 
 @dataclass(frozen=True)

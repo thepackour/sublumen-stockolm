@@ -23,3 +23,4 @@ PyJWT
 bcrypt
 pyotp
 tzdata
+exchange_calendars>=4.13,<5

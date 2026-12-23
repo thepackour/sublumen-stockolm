@@ -158,3 +158,53 @@ def test_backtest_service_reuses_registered_strategy_and_price_service():
     assert result["execution_policy"]["execution_price"] == "next_session_open"
     assert result["trades"][0]["side"] == "BUY"
     assert len(result["equity_curve"]) == 8
+
+
+def rule_frame(closes: list[float], signals: list[str], atr: float = 5.0) -> pd.DataFrame:
+    return pd.DataFrame(
+        {"open": closes, "close": closes, "signal": signals, "atr": atr},
+        index=pd.date_range("2026-01-01", periods=len(closes)),
+    )
+
+
+def test_backtest_limits_the_weight_of_one_buy():
+    frame = rule_frame([100, 100, 200], ["BUY", "HOLD", "HOLD"])
+    result = run_backtest(frame, 10_000, 0, 0, max_weight=0.2)
+    assert result["trades"][0]["quantity"] == 20
+    assert result["final_value"] == 12_000
+
+
+def test_backtest_stop_loss_sells_at_the_next_open():
+    # Bought at 100 with ATR 5 and 2 ATRs: the stop is 90, judged on the close.
+    frame = rule_frame([100, 100, 91, 90, 80, 120], ["BUY"] + ["HOLD"] * 5)
+    result = run_backtest(frame, 1_000, 0, 0, stop_loss_atr=2)
+    sell = result["trades"][1]
+    assert sell["signal_date"] == "2026-01-04" and sell["execution_date"] == "2026-01-05"
+    assert sell["reason"] == "stop_loss" and sell["price"] == 80
+    assert result["stop_loss_count"] == 1 and not result["open_position"]
+
+
+def test_backtest_does_not_buy_without_an_atr():
+    frame = rule_frame([100, 100, 100], ["BUY", "HOLD", "HOLD"], atr=float("nan"))
+    assert run_backtest(frame, 1_000, 0, 0, stop_loss_atr=2)["trades"] == []
+
+
+def test_backtest_service_applies_stop_loss_and_weight():
+    values = [10, 10, 10, 8, 6, 8, 10, 12, 5, 5]
+    frame = price_frame(values)
+    frame["high"], frame["low"] = frame["close"] + 0.5, frame["close"] - 0.5
+    request = dict(
+        symbol="005930", strategy="sma_crossover", start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 10), parameters={"short_window": 2, "long_window": 3},
+        initial_capital=1000, stop_loss_atr=1, atr_period=2, max_weight=0.5,
+    )
+    result = BacktestService(TechnicalAnalysisService(FakeFdrClient(frame))).create_backtest(
+        BacktestCreateRequest(**request)
+    )
+    assert result["execution_policy"]["max_weight"] == 0.5
+    assert result["trades"][0]["quantity"] * result["trades"][0]["price"] <= 500
+    assert result["stop_loss_count"] == 1
+
+    without_range = BacktestService(TechnicalAnalysisService(FakeFdrClient(price_frame(values))))
+    with pytest.raises(ProjectException):
+        without_range.create_backtest(BacktestCreateRequest(**request))

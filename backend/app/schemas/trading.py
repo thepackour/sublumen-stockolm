@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -98,6 +99,10 @@ class Order(Base, TimestampMixin):
     submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     filled_quantity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     average_fill_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Stage 3: approved by the rules (PAPER_AUTO), not by the user.
+    is_auto: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
 
 
 class Fill(Base, TimestampMixin):
@@ -139,6 +144,62 @@ class AccountSnapshot(Base):
     # Change of total assets against the previous trading day (자산증감액).
     asset_change: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AccountDaily(Base):
+    """Last balance read on each day, so the weekly report can show the change."""
+
+    __tablename__ = "account_daily"
+
+    account_type: Mapped[str] = mapped_column(String(10), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    total_value: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    stock_value: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class Reconciliation(Base):
+    """Morning check of the broker's holdings against the app's own fills.
+
+    ``positions`` is rewritten from the broker all day, so it cannot show a
+    mismatch. Expected holdings are instead the last agreed holdings plus
+    every fill recorded since (``last_fill_id``).
+    """
+
+    __tablename__ = "reconciliations"
+    __table_args__ = (
+        UniqueConstraint("account_type", "day", name="uq_reconciliations_account_day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Broker holdings at the check: symbol -> quantity.
+    holdings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # [{"symbol", "expected", "actual"}], empty when ok.
+    differences: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    last_fill_id: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # The user accepted the broker's numbers as the new starting point.
+    accepted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class WeeklyReport(Base, TimestampMixin):
+    """Rule-based weekly trading report (no LLM), one per user and week."""
+
+    __tablename__ = "weekly_reports"
+    __table_args__ = (
+        UniqueConstraint("user_id", "week_start", name="uq_weekly_reports_user_week"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    week_start: Mapped[date] = mapped_column(Date, nullable=False)
+    week_end: Mapped[date] = mapped_column(Date, nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class BrokerToken(Base):
@@ -186,6 +247,12 @@ class RiskLimit(Base, TimestampMixin):
     max_positions: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     max_weight_per_symbol: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     whitelist: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    # Set when the morning check found a mismatch: no automatic order is made
+    # or sent until the user resumes it in the app. Approvals still work.
+    auto_halted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    auto_halt_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
 class Device(Base, TimestampMixin):

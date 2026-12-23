@@ -14,6 +14,8 @@ from app.schemas.trading import RiskLimit
 
 # Market buy orders reserve a little more than the last price; keep a margin.
 CASH_BUFFER = 1.03
+# Modes in which signals become orders (on the paper account only).
+ORDER_MODES = ("APPROVAL", "PAPER_AUTO")
 _SYMBOL = re.compile(r"^[0-9A-Z]{6}$")
 
 
@@ -97,6 +99,15 @@ def size_order(side: str, symbol: str, price: float, limits: Limits, account: Ac
     return max(0, math.floor(budget / price))
 
 
+def _mode_check(automation_mode: str, is_auto: bool) -> Check:
+    if is_auto:
+        # Nobody approved this order, so it dies when automatic mode is off.
+        ok = automation_mode == "PAPER_AUTO"
+        return Check("mode", ok, "모의투자 자동 매매 모드" if ok else "자동 매매가 꺼져 있습니다")
+    ok = automation_mode in ORDER_MODES
+    return Check("mode", ok, "승인 매매 모드" if ok else "승인 매매 모드가 아닙니다")
+
+
 def evaluate(
     side: str,
     symbol: str,
@@ -106,16 +117,14 @@ def evaluate(
     account: Account,
     kill_switch: bool,
     automation_mode: str,
+    is_auto: bool = False,
+    auto_halted: bool = False,
 ) -> Decision:
     amount = quantity * price
     held_qty, held_value = account.holdings.get(symbol, (0, 0.0))
     checks = [
         Check("kill_switch", not kill_switch, "긴급 정지 꺼짐" if not kill_switch else "긴급 정지가 켜져 있습니다"),
-        Check(
-            "mode",
-            automation_mode == "APPROVAL",
-            "승인 매매 모드" if automation_mode == "APPROVAL" else "승인 매매 모드가 아닙니다",
-        ),
+        _mode_check(automation_mode, is_auto),
         Check(
             "symbol",
             bool(_SYMBOL.match(symbol)),
@@ -123,6 +132,12 @@ def evaluate(
         ),
         Check("quantity", quantity >= 1, f"{quantity}주" if quantity >= 1 else "주문할 수량이 없습니다"),
     ]
+    if is_auto:
+        checks.append(Check(
+            "auto_halt", not auto_halted,
+            "잔고 비교 정상" if not auto_halted
+            else "잔고가 앱 기록과 달라 자동 매매가 멈춰 있습니다",
+        ))
     if limits.whitelist:
         allowed = symbol in limits.whitelist
         checks.append(Check(

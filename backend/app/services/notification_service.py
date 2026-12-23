@@ -84,11 +84,17 @@ class NotificationService:
     def send_order_proposal(self, db: Session, order: Order, config_name: str) -> PushResult:
         side = _SIDE_LABEL.get(order.side, order.side)
         amount = order.quantity * (order.estimated_price or 0)
+        if order.is_auto:
+            title = f"{side} 자동 주문 예정 · {order.symbol} {order.quantity}주"
+            note = "다음 장 시작 뒤 시장가로 자동 주문합니다. 원하지 않으면 앱에서 취소하세요."
+        else:
+            title = f"{side} 승인 요청 · {order.symbol} {order.quantity}주"
+            note = "앱에서 승인하면 다음 장 시작 뒤 시장가로 주문합니다."
         result = self._send(
             db,
             order.user_id,
-            f"{side} 승인 요청 · {order.symbol} {order.quantity}주",
-            f"[{config_name}] 약 {amount:,.0f}원 (모의투자). 앱에서 승인하면 다음 장 시작 뒤 시장가로 주문합니다.",
+            title,
+            f"[{config_name}] 약 {amount:,.0f}원 (모의투자). {note}",
             {"type": "order", "order_id": order.id, "symbol": order.symbol},
         )
         audit.record(

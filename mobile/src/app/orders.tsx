@@ -4,10 +4,11 @@ import { Alert, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { WeeklyReportCard } from '@/components/weekly-report-card';
 import { Button, Card, Divider, ErrorText, Field, SideBadge, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { api, type Order, type OrderStatus, type TradingSettings } from '@/lib/api';
+import { api, type Order, type OrderStatus, type TradingSettings, type WeeklyReport } from '@/lib/api';
 import { useToken } from '@/lib/auth';
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -39,6 +40,7 @@ export default function OrdersScreen() {
   const token = useToken();
   const [orders, setOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<TradingSettings | null>(null);
+  const [report, setReport] = useState<WeeklyReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +49,15 @@ export default function OrdersScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [nextOrders, nextSettings] = await Promise.all([
+      const [nextOrders, nextSettings, reports] = await Promise.all([
         api.orders(token),
         api.tradingSettings(token),
+        // Older servers have no reports yet.
+        api.weeklyReports(token, 1).catch(() => []),
       ]);
       setOrders(nextOrders);
       setSettings(nextSettings);
+      setReport(reports[0] ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -97,17 +102,17 @@ export default function OrdersScreen() {
     ['APPROVED', 'SUBMITTING', 'SUBMITTED', 'UNKNOWN'].includes(o.status),
   );
   const done = orders.filter((o) => !pending.includes(o) && !active.includes(o));
-  const approvalMode = settings?.automation_mode === 'APPROVAL';
+  const ordering = settings?.automation_mode !== 'SIGNAL_ONLY';
 
   return (
     <Screen title="주문" refreshing={loading} onRefresh={load}>
       <ErrorText message={error} />
-      {settings && !approvalMode && (
+      {settings && !ordering && (
         <Card>
-          <ThemedText type="smallBold">승인 매매가 꺼져 있습니다</ThemedText>
+          <ThemedText type="smallBold">주문이 꺼져 있습니다</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            대시보드에서 &apos;승인 매매&apos;를 켜면 신호가 나올 때 주문 제안을 받고, 승인한 것만 모의투자 계좌로
-            주문합니다.
+            대시보드에서 &apos;승인 후 주문&apos;이나 &apos;자동 주문&apos;을 고르면 신호가 나올 때 모의투자
+            계좌로 주문합니다.
           </ThemedText>
         </Card>
       )}
@@ -149,7 +154,7 @@ export default function OrdersScreen() {
         <OrderCard key={order.id} order={order}>
           {order.status === 'APPROVED' && (
             <Button
-              title="승인 취소"
+              title={order.is_auto ? '주문 취소' : '승인 취소'}
               tone="plain"
               onPress={() => void act(order, 'reject')}
               disabled={busyId !== null}
@@ -162,6 +167,8 @@ export default function OrdersScreen() {
       {done.map((order) => (
         <OrderCard key={order.id} order={order} compact />
       ))}
+
+      {report && <WeeklyReportCard report={report} />}
 
       {settings && <LimitsCard settings={settings} onSaved={setSettings} />}
     </Screen>
@@ -187,7 +194,9 @@ function OrderCard({
           {order.symbol} · {order.quantity}주
         </ThemedText>
         <ThemedText type="small" style={{ color: bad ? theme.bad : theme.textSecondary }}>
-          {STATUS_LABEL[order.status] ?? order.status}
+          {order.is_auto && order.status === 'APPROVED'
+            ? '자동 주문 예정'
+            : (STATUS_LABEL[order.status] ?? order.status)}
         </ThemedText>
       </View>
       {order.reason && <ThemedText type={compact ? 'small' : 'default'}>{order.reason}</ThemedText>}

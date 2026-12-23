@@ -78,3 +78,13 @@ def init_db():
             "average_fill_price DOUBLE PRECISION",
         ):
             connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))
+
+        # Stage 3 columns.
+        connection.execute(text(
+            "ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_auto BOOLEAN NOT NULL DEFAULT false"
+        ))
+        for column in (
+            "auto_halted_at TIMESTAMP WITH TIME ZONE",
+            "auto_halt_reason TEXT",
+        ):
+            connection.execute(text(f"ALTER TABLE risk_limits ADD COLUMN IF NOT EXISTS {column}"))

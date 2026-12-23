@@ -32,6 +32,7 @@ def order_dict(order: Order) -> dict:
         "estimated_price": order.estimated_price,
         "estimated_amount": round(order.quantity * (order.estimated_price or 0)),
         "status": order.status,
+        "is_auto": bool(order.is_auto),
         "reason": order.reason,
         "veto_reason": order.veto_reason,
         "risk_checks": order.risk_checks or [],

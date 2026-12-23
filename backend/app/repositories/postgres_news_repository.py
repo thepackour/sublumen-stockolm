@@ -21,6 +21,8 @@ class NewsRepository:
             return news
 
     def save_all(self, news: list[dict]) -> list[News]:
+        if not news:
+            return []  # an empty VALUES list would insert one blank row
         with self.session_factory() as db:
             stmt = (insert(News)
             .values(news)

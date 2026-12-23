@@ -34,6 +34,9 @@ def kinds(*filings):
     ("주요사항보고서(회생절차개시신청)", ["insolvency"]),
     ("기타시장안내 (상장폐지 관련)", ["delisting"]),
     ("감사의견거절", ["audit"]),
+    ("[기재정정]파산신청", ["insolvency"]),
+    ("투자판단관련주요경영사항 (제7회 회사채 80억원, 제6회 전환사채 100억원 기한이익의 상실)", ["default"]),
+    ("기타시장안내 (주권 상장폐지 우려 예고)", ["delisting"]),
 ])
 def test_serious_disclosures_are_found(title, kind):
     assert kinds(filing(title)) == kind
@@ -48,6 +51,9 @@ def test_serious_disclosures_are_found(title, kind):
     "신주인수권증권 상장폐지",
     "단일판매ㆍ공급계약체결",
     "관리종목 지정 우려 안내",
+    "매매거래정지및정지해제(중요내용공시)",
+    "파산신청기각",
+    "회생절차종결결정",
 ])
 def test_good_routine_and_unrelated_titles_are_not_serious(title):
     assert kinds(filing(title)) == []
@@ -74,6 +80,11 @@ def test_cautions_are_recent_only():
     ("불성실공시법인지정예고 (공시번복)", 1),
     ("기타주요경영사항 (주주배정 유상증자 결정 철회)", 0),
     ("불성실공시법인미지정 (지정유예)", 0),
+    ("피보증(담보)법인회생절차및파산관련신청", 1),
+    ("투자판단관련주요경영사항 (최대주주 보유주식 압류명령)", 1),
+    ("소송등의제기ㆍ신청(경영권분쟁소송) (직무집행정지 가처분)", 1),
+    ("투자판단관련주요경영사항(임상시험계획승인신청등결정)", 0),
+    ("감사보고서제출", 0),
 ])
 def test_real_exchange_titles(title, count):
     serious, cautions = find_risks([filing(title)], TODAY)

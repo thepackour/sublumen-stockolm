@@ -1,30 +1,18 @@
-from datetime import datetime, timedelta, timezone
-
 from apscheduler.schedulers.base import BaseScheduler
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.container import container
 from app.core.database import SessionLocal
-from app.schemas.trading import StockAnalysis
 from app.services.agent_activity import track
-from app.services.agent_reports import watched_symbols
+from app.services.agent_reports import analysed_symbols, watched_symbols
 
 
-# Stocks analysed in the app this recently count as interesting.
-ANALYSED_WITHIN = timedelta(days=30)
-MAX_STOCKS = 20
+MAX_STOCKS = 60
 
 
 def interesting_symbols(db: Session) -> list[str]:
-    """Stocks in an enabled strategy or held, then those analysed lately."""
-    analysed = db.scalars(
-        select(StockAnalysis.symbol)
-        .where(StockAnalysis.created_at >= datetime.now(timezone.utc) - ANALYSED_WITHIN)
-        .group_by(StockAnalysis.symbol)
-        .order_by(func.max(StockAnalysis.id).desc())
-    )
-    return list(dict.fromkeys([*watched_symbols(db), *analysed]))[:MAX_STOCKS]
+    """The stocks the agents check, then foreign ones analysed in the app lately."""
+    return list(dict.fromkeys([*watched_symbols(db), *analysed_symbols(db)]))[:MAX_STOCKS]
 
 
 def collect_news_job(priority: list[int], stocks: bool = False):

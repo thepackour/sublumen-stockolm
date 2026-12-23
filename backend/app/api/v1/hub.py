@@ -7,9 +7,16 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.schemas.trading import HubDecision
 from app.schemas.user import User
-from app.services import hub_agent
+from app.services import hub_agent, popular_stocks
+from app.services.stock_names import stock_names
 
 router = APIRouter(prefix="/api/v1/hub", tags=["Hub"])
+
+
+@router.get("/popular")
+def list_popular(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The popular stocks of the last picking day."""
+    return [popular_stocks.to_dict(row) for row in popular_stocks.latest_picks(db)]
 
 
 @router.get("/decisions")
@@ -23,5 +30,6 @@ def list_decisions(
         .where(HubDecision.user_id == user.id)
         .order_by(HubDecision.decision_date.desc(), HubDecision.id)
         .limit(limit)
-    )
-    return [hub_agent.to_dict(row) for row in rows]
+    ).all()
+    names = stock_names(db, (row.symbol for row in rows))
+    return [hub_agent.to_dict(row, names.get(row.symbol)) for row in rows]

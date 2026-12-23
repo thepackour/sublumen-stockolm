@@ -9,6 +9,7 @@ from app.clients.expo_push_client import ExpoPushClient, PushMessage, PushResult
 from app.core.logger import logger
 from app.schemas.trading import Device, HubDecision, Order, Signal
 from app.services import agent_reports, audit
+from app.services.stock_names import stock_label
 
 _SIDE_LABEL = {"BUY": "매수", "SELL": "매도"}
 
@@ -54,7 +55,7 @@ class NotificationService:
         note: str = "주문은 직접 판단해 주세요.",
     ) -> PushResult:
         side = _SIDE_LABEL.get(signal.side, signal.side)
-        title = f"{side} 신호 · {signal.symbol}"
+        title = f"{side} 신호 · {stock_label(db, signal.symbol)}"
         body = (
             f"[{config_name}] {signal.reason} "
             f"종가 {signal.close_price:,.0f}. {note}"
@@ -82,7 +83,7 @@ class NotificationService:
         return self._send(
             db,
             decision.user_id,
-            f"허브 판단: {_SIDE_LABEL[decision.action]} · {decision.symbol}",
+            f"허브 판단: {_SIDE_LABEL[decision.action]} · {stock_label(db, decision.symbol)}",
             f"{decision.summary} {decision.note}.",
             {"type": "hub", "decision_id": decision.id, "symbol": decision.symbol},
         )
@@ -96,10 +97,10 @@ class NotificationService:
         side = _SIDE_LABEL.get(order.side, order.side)
         amount = order.quantity * (order.estimated_price or 0)
         if order.is_auto:
-            title = f"{side} 자동 주문 예정 · {order.symbol} {order.quantity}주"
+            title = f"{side} 자동 주문 예정 · {stock_label(db, order.symbol)} {order.quantity}주"
             note = "다음 장 시작 뒤 시장가로 자동 주문합니다. 원하지 않으면 앱에서 취소하세요."
         else:
-            title = f"{side} 승인 요청 · {order.symbol} {order.quantity}주"
+            title = f"{side} 승인 요청 · {stock_label(db, order.symbol)} {order.quantity}주"
             note = "앱에서 승인하면 다음 장 시작 뒤 시장가로 주문합니다."
         result = self._send(
             db,

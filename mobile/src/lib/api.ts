@@ -116,10 +116,25 @@ export type Signal = {
   opinions?: AgentOpinion[];
 };
 
+/** A stock picked for being popular, analysed with the user's own. */
+export type PopularStock = {
+  symbol: string;
+  name: string;
+  rank: number;
+  sources: string[];
+  pick_date: string;
+  /** The day the ranking is from; usually the pick date. */
+  basis_date: string;
+};
+
 /** The hub's decision on one stock for one day. */
 export type HubDecision = {
   id: number;
   symbol: string;
+  /** Missing on older servers, null when the name is not known. */
+  name?: string | null;
+  /** Decided on only because the stock is popular. */
+  popular?: boolean;
   decision_date: string;
   action: Side | 'HOLD';
   action_label: string;
@@ -230,6 +245,7 @@ export type Order = {
   signal_id: number | null;
   account_type: string;
   symbol: string;
+  name?: string | null;
   side: Side;
   order_type: string;
   quantity: number;
@@ -389,8 +405,9 @@ export const api = {
   signals: (token: string, limit = 50) =>
     request<Signal[]>('/api/v1/signals', { token, query: { limit } }),
 
-  hubDecisions: (token: string, limit = 50) =>
+  hubDecisions: (token: string, limit = 100) =>
     request<HubDecision[]>('/api/v1/hub/decisions', { token, query: { limit } }),
+  popularStocks: (token: string) => request<PopularStock[]>('/api/v1/hub/popular', { token }),
 
   strategies: (token: string) =>
     request<StrategyMeta[]>('/api/v1/technical-analysis/strategies', { token }),

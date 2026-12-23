@@ -23,9 +23,11 @@ from app.core.handlers import register_exception_handlers
 from app.core.security import hash_password
 from app.schemas import Base
 from app.schemas.trading import AuditLog, Device, Signal, StrategyConfig
+from app.schemas.user import User
 from app.services.auth_service import ensure_admin_user
 from app.services.notification_service import NotificationService
 from app.services.signal_service import SignalService
+from app.services.stock_query_service import StockQueryService
 from app.services.technical_analysis_service import TechnicalAnalysisService
 
 PASSWORD = "correct horse battery"
@@ -39,6 +41,15 @@ class FakeFdrClient:
     def get_stock_price(self, symbol, start, end=None):
         frame = self.frame.loc[str(start):str(end)] if end else self.frame.loc[str(start):]
         return frame.rename(columns={"open": "Open", "close": "Close"})
+
+
+class KnownStocks:
+    """Prices for two stocks; an empty table or an error for any other code."""
+
+    def get_stock_price(self, symbol, start, end=None):
+        if symbol == "BROKEN":
+            raise ValueError("no such page")
+        return pd.DataFrame({"Close": [1.0] if symbol in ("005930", "000660") else []})
 
 
 def make_prices(days: int = 400, seed: int = 7) -> pd.DataFrame:
@@ -104,6 +115,9 @@ def client(session_factory, signal_service):
 
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[signals.get_signal_service] = lambda: signal_service
+    app.dependency_overrides[strategy_configs.get_stock_query_service] = (
+        lambda: StockQueryService(None, KnownStocks())
+    )
     app.dependency_overrides[devices.get_notification_service] = (
         lambda: signal_service.notifications
     )
@@ -240,6 +254,26 @@ def test_strategy_config_crud(client):
         f"/api/v1/strategy-configs/{config['id']}", headers=headers
     ).status_code == 200
     assert client.get("/api/v1/strategy-configs", headers=headers).json() == []
+
+
+def test_strategy_refuses_codes_without_prices(client, session_factory):
+    headers = login(client)
+    body = {"name": "x", "strategy": "sma_crossover", "symbols": ["005930", "003500", "BROKEN"]}
+    refused = client.post("/api/v1/strategy-configs", json=body, headers=headers)
+    assert refused.status_code == 400 and refused.json()["code"] == "STRATEGY400_1"
+    assert "003500, BROKEN" in refused.json()["message"]
+    assert client.get("/api/v1/strategy-configs", headers=headers).json() == []
+
+    with session_factory() as db:  # saved before codes were checked
+        config = StrategyConfig(
+            user_id=db.scalar(select(User.id)), name="old", strategy="sma_crossover",
+            parameters={}, symbols=["005930", "003500"],
+        )
+        db.add(config)
+        db.commit()
+        url = f"/api/v1/strategy-configs/{config.id}"
+    for symbols, status in ((["003500", "000660"], 200), (["003500", "111111"], 400)):
+        assert client.patch(url, json={"symbols": symbols}, headers=headers).status_code == status
 
 
 def test_kill_switch_toggle_is_audited(client, session_factory):

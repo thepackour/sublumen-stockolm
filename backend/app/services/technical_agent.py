@@ -212,6 +212,4 @@ class TechnicalAgent:
 
     def run(self, db: Session) -> str:
         """Check every watched stock and return a short public result."""
-        return agent_reports.run_watched(
-            db, AGENT, lambda symbol: self.assess(symbol, agent_reports.latest(db, AGENT, symbol))
-        )
+        return agent_reports.run_watched(db, AGENT, self.assess)

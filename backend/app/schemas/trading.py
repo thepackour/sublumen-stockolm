@@ -340,6 +340,23 @@ class AgentReport(Base):
     )
 
 
+class PopularStock(Base, TimestampMixin):
+    """A stock picked for being popular on one day; see ``popular_stocks``."""
+
+    __tablename__ = "popular_stocks"
+    __table_args__ = (
+        UniqueConstraint("pick_date", "symbol", name="uq_popular_stocks_day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pick_date: Mapped[date] = mapped_column(Date, nullable=False)
+    basis_date: Mapped[date] = mapped_column(Date, nullable=False)  # day of the trading values
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    sources: Mapped[list] = mapped_column(JSON, default=list, nullable=False)  # amount, views
+
+
 class HubDecision(Base, TimestampMixin):
     """The hub's decision on one stock for one day, with everything it read."""
 
@@ -359,7 +376,8 @@ class HubDecision(Base, TimestampMixin):
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     evidence: Mapped[list] = mapped_column(JSON, default=list, nullable=False)  # [{"agent", "text"}]
     close_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    # {"items": all the hub was given, "answers": each vote}
+    # {"items": all the hub was given, "answers": each vote,
+    #  "popular": decided on only because the stock is popular}
     data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     model: Mapped[str] = mapped_column(String(60), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(10), nullable=False)

@@ -1,4 +1,4 @@
-"""Roadmap stage 2: approve-in-app orders on the KIS paper account.
+"""Roadmap stages 2 and 3: orders on the KIS paper account.
 
 Flow (no LLM anywhere in it):
 
@@ -9,6 +9,11 @@ Flow (no LLM anywhere in it):
 3. In market hours the worker re-checks every approved order with fresh
    prices and balance, and only then sends a market order.
 4. The worker reads fills and the balance back from the broker.
+
+Stage 3 (PAPER_AUTO) skips step 2: a proposal that passes the risk manager is
+approved at once (``is_auto``), and can be cancelled in the app until it is
+sent. Automatic orders also need that day's holdings check
+(``reconciliation_service``) to have passed.
 """
 from __future__ import annotations
 
@@ -16,7 +21,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.clients.kis_client import (
@@ -30,12 +35,15 @@ from app.core.config import settings
 from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
 from app.core.logger import logger
+from app.core.market_calendar import next_trading_day
 from app.schemas.trading import (
+    AccountDaily,
     AccountSnapshot,
     BrokerStatus,
     Fill,
     Order,
     Position,
+    Reconciliation,
     RiskLimit,
     Signal,
     StrategyConfig,
@@ -44,11 +52,16 @@ from app.services import audit, risk_manager
 from app.services.notification_service import NotificationService
 
 ACCOUNT = "PAPER"
-APPROVAL = "APPROVAL"
+PAPER_AUTO = "PAPER_AUTO"
 _SIDE = {"BUY": "매수", "SELL": "매도"}
 # An approval is good until 15:00 on the next trading day after the signal.
 EXPIRY_TIME = time(15, 0)
 OPEN_STATUSES = ("PROPOSED", "APPROVED")
+# Sent to the broker (or being sent), final result not known yet.
+IN_FLIGHT = ("SUBMITTING", "SUBMITTED", "UNKNOWN")
+# A worker that died while sending leaves SUBMITTING behind. After this long
+# it is treated as UNKNOWN and looked up in the broker's order list.
+SUBMITTING_TIMEOUT = timedelta(minutes=5)
 
 
 def market_tz() -> ZoneInfo:
@@ -61,15 +74,8 @@ def aware(value: datetime | None) -> datetime | None:
     return value
 
 
-def next_weekday(day: date) -> date:
-    day += timedelta(days=1)
-    while day.weekday() >= 5:
-        day += timedelta(days=1)
-    return day
-
-
 def proposal_expiry(signal_date: date) -> datetime:
-    local = datetime.combine(next_weekday(signal_date), EXPIRY_TIME, tzinfo=market_tz())
+    local = datetime.combine(next_trading_day(signal_date), EXPIRY_TIME, tzinfo=market_tz())
     return local.astimezone(timezone.utc)  # stored in UTC (SQLite drops tzinfo)
 
 
@@ -115,10 +121,30 @@ def approve(db: Session, user_id: int, order: Order, now: datetime | None = None
     return order
 
 
+def _claim(db: Session, order: Order, allowed: tuple[str, ...], **values) -> bool:
+    """Change the status only if it is still one of ``allowed`` in the database.
+
+    The user can cancel in the app at the moment the worker sends the order;
+    exactly one of the two wins.
+    """
+    result = db.execute(
+        update(Order)
+        .where(Order.id == order.id, Order.status.in_(allowed))
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        db.refresh(order)
+        return False
+    for name, value in values.items():
+        setattr(order, name, value)
+    return True
+
+
 def reject(db: Session, user_id: int, order: Order) -> Order:
-    if order.status not in OPEN_STATUSES:
+    if not _claim(db, order, OPEN_STATUSES, status="REJECTED"):
         raise ProjectException(ErrorCode.ORDER409_1)
-    order.status = "REJECTED"
     _set_signal_status(db, order, "REJECTED")
     audit.record(db, f"user:{user_id}", "order_rejected", order.idempotency_key)
     db.commit()
@@ -147,6 +173,10 @@ class OrderService:
         self._config_error: str | None = None
         self.notifications = notifications
         self._clock = clock
+        self._closed_day: date | None = None  # broker said: not a business day
+
+    def today(self) -> date:
+        return self.clock().astimezone(market_tz()).date()
 
     def clock(self) -> datetime:
         return self._clock().astimezone(timezone.utc)
@@ -197,6 +227,11 @@ class OrderService:
         db.merge(snapshot)
         db.merge(BrokerStatus(env=settings.KIS_ENV, ok=True, message=None, checked_at=now))
 
+        db.merge(AccountDaily(
+            account_type=ACCOUNT, day=self.today(), total_value=balance.total_value,
+            cash=balance.cash, stock_value=balance.stock_value,
+        ))
+
         held = {h.symbol: h for h in balance.holdings}
         for position in db.scalars(select(Position).where(Position.account_type == ACCOUNT)):
             if position.symbol not in held:
@@ -216,7 +251,7 @@ class OrderService:
     # 1. proposals ---------------------------------------------------------------
 
     def handle_new_signals(self, db: Session, signals: list[Signal]) -> list[Order]:
-        """Turn the day's signals into proposals, or plain alerts outside stage 2."""
+        """Turn the day's signals into proposals, or plain alerts in SIGNAL_ONLY mode."""
         if not signals:
             return []
         balance: Balance | None = None
@@ -225,7 +260,7 @@ class OrderService:
         for signal in signals:
             config = db.get(StrategyConfig, signal.strategy_config_id)
             risk = risk_for(db, config.user_id)
-            if risk.automation_mode != APPROVAL:
+            if risk.automation_mode not in risk_manager.ORDER_MODES:
                 self.notifications.send_signal(db, config.user_id, signal, config.name)
                 continue
             if not balance_read:
@@ -234,14 +269,14 @@ class OrderService:
             if balance is None:
                 self.notifications.send_signal(
                     db, config.user_id, signal, config.name,
-                    note="증권사 연결이 안 되어 주문 제안은 만들지 못했습니다.",
+                    note="증권사 연결이 안 되어 주문은 만들지 못했습니다.",
                 )
                 continue
             order = self._propose(db, signal, config, risk, account_from_balance(balance))
             if order is None:
                 continue
             created.append(order)
-            if order.status == "PROPOSED":
+            if order.status in OPEN_STATUSES:
                 self.notifications.send_order_proposal(db, order, config.name)
                 signal.status = "NOTIFIED"
                 signal.notified_at = self.clock()
@@ -249,7 +284,7 @@ class OrderService:
             else:
                 self.notifications.send_signal(
                     db, config.user_id, signal, config.name,
-                    note=f"리스크 관리에서 주문 제안을 막았습니다: {order.veto_reason}",
+                    note=f"리스크 관리에서 주문을 막았습니다: {order.veto_reason}",
                 )
         return created
 
@@ -267,10 +302,16 @@ class OrderService:
         limits = risk_manager.Limits.from_risk(risk)
         price = signal.close_price
         quantity = risk_manager.size_order(signal.side, signal.symbol, price, limits, account)
+        is_auto = risk.automation_mode == PAPER_AUTO
         decision = risk_manager.evaluate(
             signal.side, signal.symbol, quantity, price, limits, account,
             risk.kill_switch, risk.automation_mode,
+            is_auto=is_auto, auto_halted=risk.auto_halted_at is not None,
         )
+        if not decision.approved:
+            status = "VETOED"
+        else:
+            status = "APPROVED" if is_auto else "PROPOSED"
         side = _SIDE.get(signal.side, signal.side)
         order = Order(
             idempotency_key=key,
@@ -286,7 +327,9 @@ class OrderService:
                 f"{signal.reason} → {side} {quantity}주 "
                 f"(종가 {price:,.0f}원 기준 약 {quantity * price:,.0f}원)"
             ),
-            status="PROPOSED" if decision.approved else "VETOED",
+            status=status,
+            is_auto=is_auto,
+            approved_at=self.clock() if status == "APPROVED" else None,
             veto_reason=decision.veto_reason,
             risk_checks=decision.as_list(),
             expires_at=proposal_expiry(signal.signal_date),
@@ -295,10 +338,10 @@ class OrderService:
         db.flush()
         audit.record(
             db, "worker", "order_proposed" if decision.approved else "order_vetoed", key,
-            quantity=quantity, veto=decision.veto_reason,
+            quantity=quantity, veto=decision.veto_reason, auto=is_auto,
         )
         db.commit()
-        logger.info("주문 제안 %s: %s", order.status, key)
+        logger.info("주문 %s: %s", order.status, key)
         return order
 
     # 2. expiry --------------------------------------------------------------
@@ -317,7 +360,9 @@ class OrderService:
                     db.commit()
                     self.notifications.send_order_update(
                         db, order, f"주문 만료 · {order.symbol}",
-                        "승인했지만 기한 안에 주문하지 못해 취소했습니다.",
+                        "기한 안에 주문하지 못해 취소했습니다."
+                        if order.is_auto
+                        else "승인했지만 기한 안에 주문하지 못해 취소했습니다.",
                     )
         db.commit()
         return count
@@ -327,9 +372,14 @@ class OrderService:
     def submit_approved(self, db: Session) -> list[Order]:
         """Re-check and send approved orders. Call only in market hours."""
         self.expire_stale(db)
-        approved = db.scalars(
-            select(Order).where(Order.status == "APPROVED").order_by(Order.id)
-        ).all()
+        if self._closed_day == self.today():
+            return []
+        approved = [
+            order for order in db.scalars(
+                select(Order).where(Order.status == "APPROVED").order_by(Order.id)
+            )
+            if not order.is_auto or self._auto_ready(db, order)
+        ]
         if not approved:
             return []
         broker = self.broker
@@ -341,16 +391,21 @@ class OrderService:
         sent: list[Order] = []
         # Sells first: they free up cash and slots for buys.
         for order in sorted(approved, key=lambda o: (o.side != "SELL", o.id)):
-            risk = risk_for(db, order.user_id)
+            if self._closed_day == self.today():
+                break
             try:
                 price = broker.current_price(order.symbol)
             except (KisError, KisUncertainError) as exc:
                 logger.warning("%s 현재가 조회 실패, 다음 회차에 다시 시도: %s", order.symbol, exc)
                 continue
+            # Read again for every order: the user may just have pressed stop.
+            risk = risk_for(db, order.user_id)
+            db.refresh(risk)
             decision = risk_manager.evaluate(
                 order.side, order.symbol, order.quantity, price,
                 risk_manager.Limits.from_risk(risk), account,
                 risk.kill_switch, risk.automation_mode,
+                is_auto=order.is_auto, auto_halted=risk.auto_halted_at is not None,
             )
             order.risk_checks = decision.as_list()
             if not decision.approved:
@@ -364,9 +419,11 @@ class OrderService:
                 )
                 continue
             # Mark first, so a crash after sending can never send it twice.
-            order.status = "SUBMITTING"
-            order.submitted_at = self.clock()
-            order.estimated_price = price
+            if not _claim(
+                db, order, ("APPROVED",),
+                status="SUBMITTING", submitted_at=self.clock(), estimated_price=price,
+            ):
+                continue  # cancelled in the app meanwhile
             db.commit()
             self._send(db, broker, order)
             if order.status == "SUBMITTED":
@@ -378,11 +435,40 @@ class OrderService:
                     account.cash -= order.quantity * price * risk_manager.CASH_BUFFER
         return sent
 
+    def _auto_ready(self, db: Session, order: Order) -> bool:
+        """Automatic orders wait for today's holdings check, and while halted."""
+        risk = risk_for(db, order.user_id)
+        if risk.automation_mode != PAPER_AUTO or risk.kill_switch:
+            return True  # let the risk manager veto it now, with the reason
+        if risk.auto_halted_at is not None:
+            return False
+        return db.scalar(select(Reconciliation.id).where(
+            Reconciliation.account_type == order.account_type,
+            Reconciliation.day == self.today(),
+        )) is not None
+
+    def _market_closed(self, db: Session, order: Order, exc: KisError) -> bool:
+        """The broker refused because the market is not open: keep the order."""
+        message = str(exc).replace(" ", "")
+        if "영업일이아닙니다" in message:  # a closing our calendar does not know
+            self._closed_day = self.today()
+            order.expires_at = proposal_expiry(self.today())
+        elif "장시작전" not in message:
+            return False
+        order.status = "APPROVED"
+        order.submitted_at = None
+        audit.record(db, "worker", "order_postponed", order.idempotency_key, error=str(exc))
+        db.commit()
+        logger.info("장이 열리지 않아 주문을 미룹니다: %s (%s)", order.idempotency_key, exc)
+        return True
+
     def _send(self, db: Session, broker: KisClient, order: Order):
         side = _SIDE.get(order.side, order.side)
         try:
             result = broker.place_market_order(order.symbol, order.side, order.quantity)
         except KisError as exc:
+            if self._market_closed(db, order, exc):
+                return
             order.status = "FAILED"
             order.error_message = str(exc)
             audit.record(db, "worker", "order_failed", order.idempotency_key, error=str(exc))
@@ -415,9 +501,15 @@ class OrderService:
         broker = self.broker
         if broker is None:
             return []
-        tracked = db.scalars(
-            select(Order).where(Order.status.in_(("SUBMITTED", "UNKNOWN")))
-        ).all()
+        tracked = []
+        for order in db.scalars(select(Order).where(Order.status.in_(IN_FLIGHT))):
+            if order.status == "SUBMITTING":
+                sent_at = aware(order.submitted_at)
+                if sent_at and self.clock() - sent_at < SUBMITTING_TIMEOUT:
+                    continue  # another job is sending it right now
+                order.status = "UNKNOWN"
+                order.error_message = "주문을 보내는 중에 서버가 멈췄습니다."
+            tracked.append(order)
         if not tracked:
             if final:
                 self.sync_account(db)
@@ -435,7 +527,13 @@ class OrderService:
             except (KisError, KisUncertainError) as exc:
                 logger.warning("KIS 체결 조회 실패 (%s): %s", day, exc)
                 continue
-            linked = {o.broker_order_id for o in orders if o.broker_order_id}
+            # Broker order numbers restart every day, so look at this day only.
+            day_start = datetime.combine(day, time(0), tzinfo=market_tz()).astimezone(timezone.utc)
+            linked = set(db.scalars(select(Order.broker_order_id).where(
+                Order.broker_order_id.is_not(None),
+                Order.submitted_at >= day_start,
+                Order.submitted_at < day_start + timedelta(days=1),
+            )))
             for order in orders:
                 row = None
                 if order.broker_order_id:

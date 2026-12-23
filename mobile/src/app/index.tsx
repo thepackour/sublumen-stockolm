@@ -5,11 +5,17 @@ import { Alert, StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/screen';
 import { StrategiesSection } from '@/components/strategies-section';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Card, ErrorText, SideBadge, Toggle, formatNumber } from '@/components/ui';
+import { Button, Card, Chip, ErrorText, SideBadge, Toggle, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { api, type Account, type Signal, type TradingStatus } from '@/lib/api';
+import { api, type Account, type AutomationMode, type Signal, type TradingStatus } from '@/lib/api';
 import { useAuth, useToken } from '@/lib/auth';
 import { registerForPush } from '@/lib/push';
+
+const MODES: { mode: AutomationMode; label: string }[] = [
+  { mode: 'SIGNAL_ONLY', label: '알림만' },
+  { mode: 'APPROVAL', label: '승인 후 주문' },
+  { mode: 'PAPER_AUTO', label: '자동 주문' },
+];
 
 const MODE_LABEL: Record<string, string> = {
   SIGNAL_ONLY: '1단계 · 신호 알림만 (주문은 직접)',
@@ -74,16 +80,38 @@ export default function DashboardScreen() {
     }
   };
 
-  const toggleApproval = (on: boolean) => {
+  const changeMode = async (mode: AutomationMode) => {
+    if (mode === status?.automation_mode) return;
     const apply = async () => {
       try {
-        await api.updateTradingSettings(token, { automation_mode: on ? 'APPROVAL' : 'SIGNAL_ONLY' });
+        await api.updateTradingSettings(token, { automation_mode: mode });
         await load();
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       }
     };
-    if (on) {
+    if (mode === 'PAPER_AUTO') {
+      let limits: string;
+      try {
+        const { effective } = await api.tradingSettings(token);
+        limits =
+          `한 번에 최대 ${formatNumber(effective.max_order_amount)}원, 최대 ${effective.max_positions}종목, ` +
+          (effective.max_daily_loss
+            ? `하루 손실 한도 ${formatNumber(effective.max_daily_loss)}원`
+            : '하루 손실 한도 없음');
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      Alert.alert(
+        '자동 주문 켜기',
+        `신호가 나오면 승인 없이 모의투자 계좌로 주문합니다. 실제 돈은 쓰지 않습니다.\n\n${limits}`,
+        [
+          { text: '취소', style: 'cancel' },
+          { text: '켜기', onPress: () => void apply() },
+        ],
+      );
+    } else if (mode === 'APPROVAL') {
       Alert.alert(
         '승인 매매 켜기',
         '신호가 나오면 모의투자 계좌 주문 제안을 받습니다. 승인한 주문만 서버가 점검한 뒤 보냅니다.',
@@ -95,6 +123,24 @@ export default function DashboardScreen() {
     } else {
       void apply();
     }
+  };
+
+  const confirmResume = () => {
+    Alert.alert(
+      '자동 매매 다시 시작',
+      '증권사 잔고를 맞는 값으로 보고, 여기서부터 다시 비교합니다. 차이가 난 이유를 확인하셨나요?',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '다시 시작',
+          onPress: () =>
+            void api
+              .resumeAuto(token)
+              .then(load)
+              .catch((e) => setError(e instanceof Error ? e.message : String(e))),
+        },
+      ],
+    );
   };
 
   const testPush = async () => {
@@ -143,20 +189,41 @@ export default function DashboardScreen() {
             disabled={!status}
           />
         </View>
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <ThemedText type="smallBold">승인 매매 (2단계)</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              신호마다 주문 제안을 받고, 승인한 것만 모의투자로 주문합니다.
-            </ThemedText>
+        {status && !status.kill_switch && (
+          <View style={styles.chips}>
+            {MODES.map(({ mode, label }) => (
+              <Chip
+                key={mode}
+                label={label}
+                selected={status.automation_mode === mode}
+                onPress={() => void changeMode(mode)}
+              />
+            ))}
           </View>
-          <Toggle
-            value={status?.automation_mode === 'APPROVAL'}
-            onValueChange={toggleApproval}
-            disabled={!status || status.kill_switch}
-          />
-        </View>
+        )}
+        {status?.last_reconciliation && (
+          <ThemedText
+            type="small"
+            themeColor={status.last_reconciliation.ok ? 'textSecondary' : 'bad'}>
+            아침 잔고 비교 ({status.last_reconciliation.day}):{' '}
+            {status.last_reconciliation.ok ? '일치' : '불일치'}
+          </ThemedText>
+        )}
       </Card>
+
+      {status?.auto_halted_at && (
+        <Card>
+          <ThemedText type="smallBold" themeColor="bad">
+            자동 매매가 멈췄습니다
+          </ThemedText>
+          <ThemedText type="small">{status.auto_halt_reason}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            증권사 앱에서 직접 거래했거나 체결 기록이 빠졌을 때 생깁니다. 다시 시작할 때까지 자동 주문은 나가지
+            않습니다.
+          </ThemedText>
+          <Button title="확인하고 다시 시작" tone="soft" onPress={confirmResume} />
+        </Card>
+      )}
 
       {(status?.pending_approvals ?? 0) > 0 && (
         <Card>
@@ -241,4 +308,5 @@ export default function DashboardScreen() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });

@@ -31,6 +31,17 @@ def relative_strength_index(series: pd.Series, period: int = 14) -> pd.Series:
     return rsi
 
 
+def average_true_range(
+    high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14
+) -> pd.Series:
+    """Wilder's ATR: how far the price usually moves in one day."""
+    previous = close.shift(1)
+    true_range = pd.concat(
+        [high - low, (high - previous).abs(), (low - previous).abs()], axis=1
+    ).max(axis=1)
+    return true_range.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+
+
 def bollinger_bands(
     series: pd.Series,
     window: int = 20,

@@ -56,8 +56,8 @@ class StrategyConfigUpdateRequest(BaseModel):
 
 class TradingSettingsUpdateRequest(BaseModel):
     kill_switch: bool | None = None
-    # Only stages 1 and 2 can be chosen for now.
-    automation_mode: Literal["SIGNAL_ONLY", "APPROVAL"] | None = None
+    # LIVE_AUTO (stage 4) cannot be chosen yet.
+    automation_mode: Literal["SIGNAL_ONLY", "APPROVAL", "PAPER_AUTO"] | None = None
     # Risk limits; send null to go back to the server default.
     max_order_amount: float | None = Field(default=None, gt=0, le=1_000_000_000)
     max_positions: int | None = Field(default=None, ge=1, le=50)

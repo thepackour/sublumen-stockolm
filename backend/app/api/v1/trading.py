@@ -10,7 +10,7 @@ from app.schemas.app_requests import TradingSettingsUpdateRequest
 from app.core.config import settings
 from app.schemas.trading import AccountSnapshot, BrokerStatus, Order, RiskLimit, WorkerHeartbeat
 from app.schemas.user import User
-from app.services import audit
+from app.services import audit, reconciliation_service
 from app.services.order_service import ACCOUNT, aware
 from app.services.risk_manager import Limits
 
@@ -101,8 +101,20 @@ def worker_heartbeat(db: Session) -> tuple[bool, datetime | None]:
 
 @router.get("/status")
 def get_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _status_dict(db, user)
+
+
+@router.post("/auto/resume")
+def resume_auto(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Accept the broker's holdings as the new starting point and restart."""
+    reconciliation_service.resume_auto(db, user.id)
+    return _status_dict(db, user)
+
+
+def _status_dict(db: Session, user: User) -> dict:
     alive, beat_at = worker_heartbeat(db)
     risk = _risk(db, user)
+    check = reconciliation_service.latest(db)
     snapshot = db.get(AccountSnapshot, ACCOUNT)
     broker = db.get(BrokerStatus, settings.KIS_ENV)
     pending = db.scalar(
@@ -119,6 +131,15 @@ def get_status(user: User = Depends(get_current_user), db: Session = Depends(get
         "broker_connected": snapshot is not None,
         "broker_synced_at": aware(snapshot.synced_at) if snapshot else None,
         "pending_approvals": pending or 0,
+        # Set while automatic trading is stopped by a holdings mismatch.
+        "auto_halted_at": aware(risk.auto_halted_at),
+        "auto_halt_reason": risk.auto_halt_reason,
+        "last_reconciliation": None if check is None else {
+            "day": check.day,
+            "ok": check.ok,
+            "checked_at": aware(check.checked_at),
+            "differences": check.differences,
+        },
         # None: the worker has no KIS keys. Otherwise the last call's result.
         "broker_status": None if broker is None else {
             "ok": broker.ok,

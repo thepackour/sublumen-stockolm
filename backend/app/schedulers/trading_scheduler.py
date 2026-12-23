@@ -7,17 +7,19 @@ from app.container import container
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.logger import logger
+from app.core.market_calendar import is_trading_day
 from sqlalchemy import func, select
 
 from app.schemas.trading import Order, RiskLimit, WorkerHeartbeat
 from app.services.agent_activity import track
+from app.services.order_service import IN_FLIGHT
 
 
 def daily_signal_job():
     with track(SessionLocal, "hub") as hub:
         with track(SessionLocal, "technical") as technical:
             with SessionLocal() as db:
-                # Pushes are sent below: as order proposals in stage 2,
+                # Pushes are sent below: as order proposals or automatic orders,
                 # as plain signal alerts otherwise.
                 signals = container.signal_service.run_daily(db, notify=False)
             technical.detail = f"신호 {len(signals)}건"
@@ -27,7 +29,7 @@ def daily_signal_job():
             with SessionLocal() as db:
                 paused = any(r.kill_switch for r in db.scalars(select(RiskLimit)))
                 orders = container.order_service.handle_new_signals(db, signals)
-            proposed = sum(1 for o in orders if o.status == "PROPOSED")
+            proposed = sum(1 for o in orders if o.status in ("PROPOSED", "APPROVED"))
             vetoed = sum(1 for o in orders if o.status == "VETOED")
             if paused:
                 risk.detail = "긴급 정지 중"
@@ -46,23 +48,43 @@ def _market_now() -> datetime:
 def order_submit_job():
     """Send approved orders (09:00-15:15 KST). Only this worker talks to the broker."""
     now = _market_now()
-    if not (time(9, 0) <= now.time() <= time(15, 15)):
+    if not (time(9, 0) <= now.time() <= time(15, 15)) or not is_trading_day(now.date()):
         return
     with SessionLocal() as db:
-        approved = db.scalar(select(func.count()).select_from(Order).where(Order.status == "APPROVED"))
+        approved = db.scalars(select(Order).where(Order.status == "APPROVED")).all()
         if not approved:
             container.order_service.expire_stale(db)
             return
+        if any(order.is_auto for order in approved):
+            # Usually done at 08:30; this catches up if it could not run then.
+            # Without a result, automatic orders wait and approved ones still go.
+            try:
+                container.reconciliation_service.run(db)
+            except Exception:
+                logger.exception("잔고 비교 실패")
     with track(SessionLocal, "order") as order:
         with SessionLocal() as db:
             sent = container.order_service.submit_approved(db)
         order.detail = f"주문 {len(sent)}건 전송"
 
 
+def reconcile_job():
+    """Compare holdings before the market opens (stage 3)."""
+    if not is_trading_day(_market_now().date()):
+        return
+    with SessionLocal() as db:
+        container.reconciliation_service.run(db)
+
+
+def weekly_report_job():
+    with SessionLocal() as db:
+        container.weekly_report_service.run(db, _market_now().date())
+
+
 def fill_sync_job(final: bool = False):
     with SessionLocal() as db:
         open_orders = db.scalar(
-            select(func.count()).select_from(Order).where(Order.status.in_(("SUBMITTED", "UNKNOWN")))
+            select(func.count()).select_from(Order).where(Order.status.in_(IN_FLIGHT))
         )
     if not open_orders and not final:
         return
@@ -101,7 +123,7 @@ def register_jobs(scheduler: BaseScheduler):
         coalesce=True,
         max_instances=1,
     )
-    # Stage 2 broker jobs. They do nothing until KIS keys are configured.
+    # Broker jobs. They do nothing until KIS keys are configured.
     if settings.KIS_APP_KEY:
         common = dict(replace_existing=True, coalesce=True, max_instances=1)
         scheduler.add_job(
@@ -121,6 +143,16 @@ def register_jobs(scheduler: BaseScheduler):
             # active yet) is retried and the app shows the latest result.
             account_sync_job, "cron", minute="*/10",
             id="account_sync", misfire_grace_time=300, **common,
+        )
+        scheduler.add_job(
+            # Runs once a day; the later times only retry a failed one.
+            reconcile_job, "cron", day_of_week="mon-fri", hour=8, minute="30,40,50",
+            id="reconcile", misfire_grace_time=300, **common,
+        )
+        scheduler.add_job(
+            # Saturday; the other days only catch up if the worker was down.
+            weekly_report_job, "cron", day_of_week="sat,sun,mon", hour=9, minute=0,
+            id="weekly_report", misfire_grace_time=60 * 60 * 6, **common,
         )
     scheduler.add_job(
         heartbeat_job,

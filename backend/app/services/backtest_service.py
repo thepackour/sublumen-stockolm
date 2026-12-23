@@ -6,6 +6,7 @@ from app.schemas.backtest import BacktestCreateRequest
 from app.services.technical_analysis_service import TechnicalAnalysisService
 from app.technical_analysis import get_strategy
 from app.technical_analysis.backtester import run_backtest
+from app.technical_analysis.indicators import average_true_range
 from app.technical_analysis.strategies import StrategyParameterError
 
 
@@ -25,6 +26,12 @@ class BacktestService:
                 )
             )
             signals, parameters = strategy.apply(prices, request.parameters)
+            if request.stop_loss_atr is not None:
+                if not {"high", "low"}.issubset(signals.columns):
+                    raise ValueError("손절을 계산하려면 고가와 저가가 필요합니다.")
+                signals["atr"] = average_true_range(
+                    signals["high"], signals["low"], signals["close"], request.atr_period
+                )
             signals = signals.loc[
                 (signals.index.date >= requested_start)
                 & (signals.index.date <= requested_end)
@@ -36,6 +43,8 @@ class BacktestService:
                 request.initial_capital,
                 request.commission_rate,
                 request.slippage_rate,
+                request.max_weight,
+                request.stop_loss_atr,
             )
         except (StrategyParameterError, ValueError) as exc:
             raise ProjectException(ErrorCode.BACKTEST400_1) from exc
@@ -50,7 +59,11 @@ class BacktestService:
                 "end_date": requested_end.isoformat(),
             },
             "execution_policy": {
-                "position": "long_only_all_in",
+                "position": "long_only_all_in" if request.max_weight == 1 else "long_only_max_weight",
+                "max_weight": request.max_weight,
+                "stop_loss_atr": request.stop_loss_atr,
+                "atr_period": request.atr_period,
+                "stop_loss_check": "daily_close",
                 "signal_price": "close",
                 "execution_price": "next_session_open",
                 "commission_rate": request.commission_rate,

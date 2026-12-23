@@ -32,6 +32,8 @@ from app.services.stock_query_service import StockQueryService
 from app.services.backtest_service import BacktestService
 from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
+from app.services.reconciliation_service import ReconciliationService
+from app.services.weekly_report_service import WeeklyReportService
 from app.services.signal_service import SignalService
 from app.services.technical_analysis_service import TechnicalAnalysisService
 from app.services.stock_overview_service import StockOverviewService
@@ -133,6 +135,10 @@ class Container:
         )
         # Broker access is built lazily and only ever used by the worker.
         self.order_service = OrderService(build_kis_client, self.notification_service)
+        self.reconciliation_service = ReconciliationService(
+            self.order_service, self.notification_service
+        )
+        self.weekly_report_service = WeeklyReportService(self.notification_service)
         self.financial_statement_service = FinancialStatementService(
             self.dart_client,
             self.corp_info_repository,

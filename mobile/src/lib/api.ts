@@ -126,11 +126,20 @@ export type TradingStatus = {
   broker_connected?: boolean;
   broker_synced_at?: string | null;
   pending_approvals?: number;
+  // Set while automatic trading is stopped by a holdings mismatch.
+  auto_halted_at?: string | null;
+  auto_halt_reason?: string | null;
+  last_reconciliation?: {
+    day: string;
+    ok: boolean;
+    checked_at: string;
+    differences: { symbol: string; expected: number; actual: number }[];
+  } | null;
   // null: the server worker has no KIS keys. Otherwise its last broker call.
   broker_status?: { ok: boolean; message: string | null; checked_at: string } | null;
 };
 
-export type AutomationMode = 'SIGNAL_ONLY' | 'APPROVAL';
+export type AutomationMode = 'SIGNAL_ONLY' | 'APPROVAL' | 'PAPER_AUTO';
 
 export type RiskLimits = {
   max_order_amount: number | null;
@@ -144,6 +153,29 @@ export type TradingSettings = RiskLimits & {
   automation_mode: string;
   whitelist: string[];
   effective: RiskLimits & { max_order_amount: number; max_positions: number; max_weight_per_symbol: number };
+};
+
+export type WeeklyReport = {
+  id: number;
+  week_start: string;
+  week_end: string;
+  signals: number;
+  signals_without_order: number;
+  orders: number;
+  auto_orders: number;
+  filled: number;
+  partial: number;
+  vetoed: number;
+  rejected: number;
+  failed: number;
+  missed: number;
+  buy_amount: number;
+  sell_amount: number;
+  realized_profit: number;
+  unknown_cost_quantity: number;
+  account: { total_value: number; change: number | null; change_rate: number | null } | null;
+  checks_ok: number;
+  checks_mismatch: number;
 };
 
 export type RiskCheck = { name: string; passed: boolean; detail: string };
@@ -173,6 +205,7 @@ export type Order = {
   estimated_price: number | null;
   estimated_amount: number;
   status: OrderStatus;
+  is_auto?: boolean;
   reason: string | null;
   veto_reason: string | null;
   risk_checks: RiskCheck[];
@@ -315,6 +348,10 @@ export const api = {
     request<Order>(`/api/v1/orders/${id}/approve`, { method: 'POST', token }),
   rejectOrder: (token: string, id: number) =>
     request<Order>(`/api/v1/orders/${id}/reject`, { method: 'POST', token }),
+  resumeAuto: (token: string) =>
+    request<TradingStatus>('/api/v1/trading/auto/resume', { method: 'POST', token }),
+  weeklyReports: (token: string, limit = 4) =>
+    request<WeeklyReport[]>('/api/v1/reports/weekly', { token, query: { limit } }),
   account: (token: string) => request<Account>('/api/v1/account', { token }),
 
   signals: (token: string, limit = 50) =>

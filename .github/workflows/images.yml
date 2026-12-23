@@ -73,6 +73,9 @@ jobs:
       # Folder on the VM, relative to the user's home. Override with the
       # ORACLE_APP_DIR repository variable.
       APP_DIR: ${{ vars.ORACLE_APP_DIR || 'sublumen/stockolm' }}
+      # Lets the VM pull the private image during this job only, so no personal
+      # access token has to be kept (and renewed) on the VM.
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Check deploy secrets
         id: check
@@ -91,6 +94,9 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           SSH=(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$USER@$HOST")
+
+          printf '%s' "$GHCR_TOKEN" \
+            | "${SSH[@]}" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
 
           tar czf - docker-compose.yml docker-compose.oracle.yml scripts \
             | "${SSH[@]}" "rm -rf \"\$HOME/$APP_DIR/.incoming\" && mkdir -p \"\$HOME/$APP_DIR/.incoming\" && tar xzf - -C \"\$HOME/$APP_DIR/.incoming\""

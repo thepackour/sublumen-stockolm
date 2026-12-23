@@ -1,5 +1,6 @@
 from sqlalchemy import select, delete, func
 
+from app.schemas.news import News
 from app.schemas.news_embedding import NewsEmbedding
 
 
@@ -12,6 +13,17 @@ class NewsEmbeddingRepository:
         with self.session_factory() as db:
             db.add_all(embeddings)
             db.commit()
+
+    def find_news_without_embedding(self, limit: int) -> list[News]:
+        """Newest stored news that has no embedding yet."""
+        stmt = (
+            select(News)
+            .where(~select(NewsEmbedding.id).where(NewsEmbedding.news_id == News.id).exists())
+            .order_by(News.id.desc())
+            .limit(limit)
+        )
+        with self.session_factory() as db:
+            return list(db.scalars(stmt))
 
     def similarity_search(
         self,

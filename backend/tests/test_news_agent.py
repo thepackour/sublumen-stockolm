@@ -69,6 +69,17 @@ def test_cautions_are_recent_only():
     assert find_risks([filing(title, "20261001")], TODAY)[1] == []
 
 
+@pytest.mark.parametrize("title, count", [
+    ("기타시장안내(관리종목지정우려종목) (거래량 미달)", 1),
+    ("불성실공시법인지정예고 (공시번복)", 1),
+    ("기타주요경영사항 (주주배정 유상증자 결정 철회)", 0),
+    ("불성실공시법인미지정 (지정유예)", 0),
+])
+def test_real_exchange_titles(title, count):
+    serious, cautions = find_risks([filing(title)], TODAY)
+    assert serious == [] and len(cautions) == count
+
+
 class FakeNews:
     def __init__(self, count, titles=None):
         self.items = [

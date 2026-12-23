@@ -56,7 +56,7 @@ def _rule(kind: str, text: str, found: str, over: str) -> RiskRule:
 # Matched against titles without spaces and punctuation. For each rule the
 # newest matching title decides, so a lifted halt no longer counts.
 SERIOUS_RULES = (
-    _rule("delisting", "상장폐지 관련 심사나 결정 공시가 있어요",
+    _rule("delisting", "상장폐지와 관련된 공시가 있어요",
           r"상장폐지|상장적격성|개선기간", r"상장유지|제외|미해당|사유해소|대상아님"),
     _rule("halt", "주식 거래가 정지됐다는 공시가 있어요",
           r"매매거래정지", r"정지(기간)?해제|재개"),
@@ -85,7 +85,7 @@ IGNORED = re.compile(
     r"자회사의|종속회사|사실무근|부인|신주인수권증권|신주인수권증서|채권상장폐지|사채권?상장폐지"
 )
 ROUTINE_HALT = re.compile(r"분할|병합|전자등록|중요내용공시")
-LIFTED = re.compile(r"해제")
+LIFTED = re.compile(r"해제|철회|미지정")
 
 
 @dataclass(frozen=True)

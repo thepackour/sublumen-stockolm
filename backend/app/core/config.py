@@ -46,6 +46,10 @@ class Settings:
     SIGNAL_JOB_HOUR: int = int(os.getenv("SIGNAL_JOB_HOUR", "16"))
     SIGNAL_JOB_MINUTE: int = int(os.getenv("SIGNAL_JOB_MINUTE", "10"))
 
+    # Financial (DART) check of the watched stocks, before the signal job.
+    FINANCIAL_JOB_HOUR: int = int(os.getenv("FINANCIAL_JOB_HOUR", "15"))
+    FINANCIAL_JOB_MINUTE: int = int(os.getenv("FINANCIAL_JOB_MINUTE", "50"))
+
     # 한국투자증권 Open API (stage 2: paper account only). Only the worker
     # container gets these (backend/kis.env), so the API process cannot
     # reach the broker at all.

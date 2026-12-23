@@ -50,6 +50,7 @@ class AnalysisOutput(BaseModel):
 
 ANALYSIS_PROMPT = """너는 주식 분석 에이전트들(차트·기술, 재무, 뉴스)의 결과를 모아 정리하는 설명 담당이다.
 아래 자료만 근거로 {name}({symbol})을 분석하라. 자료에 없는 사실은 지어내지 않는다.
+자료에 financial_agent가 있으면 재무 카드의 tone은 그 verdict를 따른다(POSITIVE=good, NEUTRAL=neutral, NEGATIVE=bad).
 자료가 비어 있는 항목은 label을 "자료 없음", tone을 neutral로 하고 그 이유를 짧게 쓴다.
 
 읽는 사람은 금융 초보자다. 전문 용어는 쉬운 말로 풀어 쓴다.
@@ -113,6 +114,7 @@ class StockAnalysisService:
             llm_factory: Callable[[], object],
             runner: Callable[[Callable[[], None]], None] = _thread_runner,
             clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+            financial_agent=None,
     ):
         self.session_factory = session_factory
         self.overview_service = overview_service
@@ -121,6 +123,7 @@ class StockAnalysisService:
         self.llm_factory = llm_factory
         self.runner = runner
         self.clock = clock
+        self.financial_agent = financial_agent
 
     # ---- reading ---------------------------------------------------------
 
@@ -225,6 +228,12 @@ class StockAnalysisService:
             except Exception:
                 logger.info("technical %s not available for %s", strategy, symbol, exc_info=True)
         overview["technical_signals"] = technical
+        if self.financial_agent is not None:
+            try:
+                opinion = self.financial_agent.assess(symbol)
+                overview["financial_agent"] = opinion.as_dict() if opinion else None
+            except Exception:
+                logger.info("financial agent not available for %s", symbol, exc_info=True)
         return overview
 
     def run(self, analysis_id: int) -> None:

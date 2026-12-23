@@ -85,6 +85,20 @@ function safeJson(text: string): unknown {
 
 export type Side = 'BUY' | 'SELL';
 
+/** An analysis agent's opinion as it stood when the signal or order was made. */
+export type AgentOpinion = {
+  agent: string;
+  agent_label: string;
+  verdict: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
+  verdict_label: string;
+  confidence: number;
+  reasons: { text: string; url: string | null }[];
+  explanation: string;
+  basis: string;
+  created_at: string;
+  checked_at: string;
+};
+
 export type Signal = {
   id: number;
   strategy_config_id: number;
@@ -99,6 +113,7 @@ export type Signal = {
   status: string;
   created_at: string;
   notified_at: string | null;
+  opinions?: AgentOpinion[];
 };
 
 export type StrategyConfig = {
@@ -217,6 +232,7 @@ export type Order = {
   average_fill_price: number | null;
   error_message: string | null;
   created_at: string;
+  opinions?: AgentOpinion[];
 };
 
 export type Account =

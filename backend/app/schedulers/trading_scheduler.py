@@ -10,9 +10,19 @@ from app.core.logger import logger
 from app.core.market_calendar import is_trading_day
 from sqlalchemy import func, select
 
-from app.schemas.trading import Order, RiskLimit, WorkerHeartbeat
+from app.schemas.trading import AgentRun, Order, RiskLimit, WorkerHeartbeat
 from app.services.agent_activity import track
 from app.services.order_service import IN_FLIGHT
+
+
+def financial_job():
+    """Financial check of the watched stocks, before the 16:10 signal job.
+
+    Opinions are for reference only, so a failure here never holds up signals.
+    """
+    with track(SessionLocal, "financial") as run:
+        with SessionLocal() as db:
+            run.detail = container.financial_agent.run(db)
 
 
 def daily_signal_job():
@@ -123,6 +133,23 @@ def register_jobs(scheduler: BaseScheduler):
         coalesce=True,
         max_instances=1,
     )
+    scheduler.add_job(
+        financial_job,
+        "cron",
+        day_of_week="mon-fri",
+        hour=settings.FINANCIAL_JOB_HOUR,
+        minute=settings.FINANCIAL_JOB_MINUTE,
+        id="financial",
+        replace_existing=True,
+        misfire_grace_time=60 * 60,
+        coalesce=True,
+        max_instances=1,
+    )
+    with SessionLocal() as db:
+        never_ran = db.scalar(select(AgentRun.id).where(AgentRun.agent == "financial").limit(1)) is None
+    if never_ran:
+        # First start with this agent: do not wait for the next weekday.
+        scheduler.add_job(financial_job, id="financial_first", misfire_grace_time=None)
     # Broker jobs. They do nothing until KIS keys are configured.
     if settings.KIS_APP_KEY:
         common = dict(replace_existing=True, coalesce=True, max_instances=1)

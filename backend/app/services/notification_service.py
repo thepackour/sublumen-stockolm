@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.clients.expo_push_client import ExpoPushClient, PushMessage, PushResult
 from app.core.logger import logger
 from app.schemas.trading import Device, Order, Signal
-from app.services import audit
+from app.services import agent_reports, audit
 
 _SIDE_LABEL = {"BUY": "매수", "SELL": "매도"}
 
@@ -58,6 +58,7 @@ class NotificationService:
         body = (
             f"[{config_name}] {signal.reason} "
             f"종가 {signal.close_price:,.0f}. {note}"
+            f"{agent_reports.push_note(db, signal.symbol)}"
         )
         result = self._send(
             db,
@@ -94,7 +95,8 @@ class NotificationService:
             db,
             order.user_id,
             title,
-            f"[{config_name}] 약 {amount:,.0f}원 (모의투자). {note}",
+            f"[{config_name}] 약 {amount:,.0f}원 (모의투자). {note}"
+            f"{agent_reports.push_note(db, order.symbol)}",
             {"type": "order", "order_id": order.id, "symbol": order.symbol},
         )
         audit.record(

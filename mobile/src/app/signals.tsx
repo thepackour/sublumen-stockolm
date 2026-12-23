@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AgentOpinions } from '@/components/agent-opinions';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Card, ErrorText, SideBadge, formatNumber } from '@/components/ui';
@@ -70,6 +71,7 @@ export default function SignalsScreen() {
               .map(([key, value]) => `${key} ${formatNumber(value, 2)}`)
               .join(' · ')}
           </ThemedText>
+          <AgentOpinions opinions={signal.opinions} />
         </Card>
       ))}
     </Screen>

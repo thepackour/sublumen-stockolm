@@ -24,6 +24,7 @@ from app.repositories.corp_info_repository import CorpInfoRepository
 from app.repositories.postgres_news_embedding_repository import NewsEmbeddingRepository
 from app.repositories.postgres_news_repository import NewsRepository
 from app.services.exchange_rate_service import ExchangeRateService
+from app.services.financial_agent import FinancialAgent
 from app.services.financial_statement_service import FinancialStatementService
 from app.services.news_collect_service import NewsCollectService
 from app.services.news_embedding_service import NewsEmbeddingService
@@ -143,6 +144,7 @@ class Container:
             self.dart_client,
             self.corp_info_repository,
         )
+        self.financial_agent = FinancialAgent(self.financial_statement_service)
         self.news_query_service = NewsQueryService(
             self.news_repository,
             self.news_embedding_repository,
@@ -170,6 +172,7 @@ class Container:
             self.technical_analysis_service,
             self.notification_service,
             _analysis_llm,
+            financial_agent=self.financial_agent,
         )
 
         # tools

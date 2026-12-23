@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -302,6 +303,36 @@ class AgentRun(Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Short public text such as "신호 2건". Never amounts or parameters.
     detail: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+
+class AgentReport(Base):
+    """An analysis agent's opinion on one stock, in the shared report format.
+
+    A new row is written only when the opinion changes; ``checked_at`` moves on
+    every run. Old rows stay, so past opinions can be compared with prices.
+    Opinions are for reference: nothing that creates or sizes orders reads them.
+    """
+
+    __tablename__ = "agent_reports"
+    __table_args__ = (Index("ix_agent_reports_agent_symbol", "agent", "symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    agent: Mapped[str] = mapped_column(String(30), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    verdict: Mapped[str] = mapped_column(String(10), nullable=False)  # POSITIVE / NEUTRAL / NEGATIVE
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)  # 0-1
+    # Up to three [{"text", "url"}], most important first.
+    reasons: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    # What the opinion is based on, e.g. "2026년 3분기 보고서".
+    basis: Mapped[str] = mapped_column(String(100), nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
 
 
 class AnalysisSummary(Base, TimestampMixin):

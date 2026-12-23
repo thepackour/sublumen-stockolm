@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import requests
@@ -42,6 +43,28 @@ class DartClient:
             },
         )
         return data.get("list") or []
+
+    def get_disclosures(
+            self, corp_code: str, begin: date, end: date, kind: str, max_pages: int = 5
+    ) -> list[dict[str, Any]]:
+        """Filed disclosures, newest first. ``kind`` is DART's pblntf_ty:
+        "I" exchange notices, "B" major-matter reports."""
+        items: list[dict[str, Any]] = []
+        for page in range(1, max_pages + 1):
+            data = self._get_json("list.json", {
+                "corp_code": corp_code,
+                "bgn_de": begin.strftime("%Y%m%d"),
+                "end_de": end.strftime("%Y%m%d"),
+                "pblntf_ty": kind,
+                "sort": "date",
+                "sort_mth": "desc",
+                "page_no": str(page),
+                "page_count": "100",
+            })
+            items.extend(data.get("list") or [])
+            if page >= int(data.get("total_page") or 1):
+                break
+        return items
 
     def get_corp_codes(self) -> list[dict]:
         self._require_api_key()

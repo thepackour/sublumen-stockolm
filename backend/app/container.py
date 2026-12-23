@@ -27,6 +27,7 @@ from app.repositories.postgres_news_repository import NewsRepository
 from app.services.exchange_rate_service import ExchangeRateService
 from app.services.financial_agent import FinancialAgent
 from app.services.financial_statement_service import FinancialStatementService
+from app.services.news_agent import NewsAgent
 from app.services.news_collect_service import NewsCollectService
 from app.services.news_embedding_service import NewsEmbeddingService
 from app.services.news_query_service import NewsQueryService
@@ -49,8 +50,8 @@ def _analysis_llm():
     return llm
 
 
-def _sentiment_llm():
-    # Temperature 0: the same titles should get the same labels.
+def _labelling_llm():
+    # Temperature 0: the same texts should get the same labels.
     from langchain_google_genai import ChatGoogleGenerativeAI
     return ChatGoogleGenerativeAI(
         model=settings.GEMINI_MODEL,
@@ -159,7 +160,10 @@ class Container:
             self.corp_info_repository,
         )
         self.financial_agent = FinancialAgent(self.financial_statement_service)
-        self.sentiment_agent = SentimentAgent(JongtoClient(), _sentiment_llm)
+        self.sentiment_agent = SentimentAgent(JongtoClient(), _labelling_llm)
+        self.news_agent = NewsAgent(
+            self.news_repository, self.financial_statement_service, _labelling_llm
+        )
         self.news_query_service = NewsQueryService(
             self.news_repository,
             self.news_embedding_repository,

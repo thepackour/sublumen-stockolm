@@ -10,9 +10,16 @@ from app.core.logger import logger
 from app.core.market_calendar import is_trading_day
 from sqlalchemy import func, select
 
-from app.schemas.trading import AgentRun, Order, RiskLimit, WorkerHeartbeat
+from app.schemas.trading import AgentReport, AgentRun, Order, RiskLimit, WorkerHeartbeat
 from app.services.agent_activity import track
 from app.services.order_service import IN_FLIGHT
+
+
+def news_job():
+    """Judge recent news of the watched stocks. Reference only, like the ones below."""
+    with track(SessionLocal, "news") as run:
+        with SessionLocal() as db:
+            run.detail = container.news_agent.run(db)
 
 
 def financial_job():
@@ -141,11 +148,16 @@ def register_jobs(scheduler: BaseScheduler):
         max_instances=1,
     )
     opinion_jobs = (
+        ("news", news_job, settings.NEWS_JOB_HOUR, settings.NEWS_JOB_MINUTE),
         ("financial", financial_job, settings.FINANCIAL_JOB_HOUR, settings.FINANCIAL_JOB_MINUTE),
         ("sentiment", sentiment_job, settings.SENTIMENT_JOB_HOUR, settings.SENTIMENT_JOB_MINUTE),
     )
     with SessionLocal() as db:
         already_ran = set(db.scalars(select(AgentRun.agent).distinct()))
+        # The hourly collection is recorded as "news" too, so runs do not tell
+        # whether the judgment has been made before; its opinions do.
+        if not db.scalar(select(AgentReport.id).where(AgentReport.agent == "news").limit(1)):
+            already_ran.discard("news")
     for agent, job, hour, minute in opinion_jobs:
         scheduler.add_job(
             job,

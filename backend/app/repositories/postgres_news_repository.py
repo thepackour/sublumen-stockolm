@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import Depends
 
 from sqlalchemy import select
@@ -57,6 +59,18 @@ class NewsRepository:
             )
 
             return db.scalars(stmt).all()
+
+    def find_by_stock_ticker_since(
+            self, stock_ticker: str, since: datetime, limit: int
+    ) -> list[News]:
+        """Newest first."""
+        with self.session_factory() as db:
+            return list(db.scalars(
+                select(News)
+                .where(News.stock_ticker == stock_ticker, News.published_at >= since)
+                .order_by(News.published_at.desc())
+                .limit(limit)
+            ))
 
     def delete(self, news: News):
         with self.session_factory() as db:

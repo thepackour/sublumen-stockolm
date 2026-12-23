@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 from datetime import date
 from threading import Lock
@@ -9,6 +10,9 @@ from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
 from app.repositories.corp_info_repository import CorpInfoRepository
 
+
+# Newer listings have letters in the code, e.g. 0004V0.
+STOCK_CODE = re.compile(r"^\d[0-9A-Z]{5}$")
 
 REPORT_CODES = {
     "annual": "11011",
@@ -134,6 +138,15 @@ class FinancialStatementService:
     def get_other_corporate_investments(self, company: str, business_year: int | None = None, report_type: str = "annual") -> dict:
         return self._query("other_corporate_investments", "otrCprInvstmntSttus.json", company, business_year, report_type)
 
+    def get_disclosures(self, company: str, begin: date, end: date) -> list[dict]:
+        """Exchange notices and major-matter reports filed in the period."""
+        corp_code = self._resolve_company(company).corp_code
+        return [
+            item
+            for kind in ("I", "B")
+            for item in self.dart_client.get_disclosures(corp_code, begin, end, kind)
+        ]
+
     def _query(
             self,
             report_name: str,
@@ -199,7 +212,7 @@ class FinancialStatementService:
         return self._resolved(corp)
 
     def _find_company(self, query: str):
-        if query.isdigit() and len(query) == 6:
+        if STOCK_CODE.match(query):
             return self.corp_info_repository.find_by_stock_code(query)
 
         exact = self.corp_info_repository.find_by_corp_name(query)

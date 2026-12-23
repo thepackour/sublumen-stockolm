@@ -10,6 +10,7 @@ from app.core.security import get_current_user
 from app.schemas.app_requests import SignalVerifyRequest
 from app.schemas.trading import Signal, StrategyConfig
 from app.schemas.user import User
+from app.services import agent_reports
 from app.services.signal_service import SignalService
 from app.technical_analysis.strategies import StrategyParameterError
 
@@ -20,7 +21,9 @@ def get_signal_service() -> SignalService:
     return container.signal_service
 
 
-def _to_dict(signal: Signal, config_name: str | None = None) -> dict:
+def _to_dict(
+    signal: Signal, config_name: str | None = None, opinions: list[dict] | None = None
+) -> dict:
     return {
         "id": signal.id,
         "strategy_config_id": signal.strategy_config_id,
@@ -35,6 +38,7 @@ def _to_dict(signal: Signal, config_name: str | None = None) -> dict:
         "status": signal.status,
         "created_at": signal.created_at,
         "notified_at": signal.notified_at,
+        "opinions": opinions or [],
     }
 
 
@@ -54,7 +58,9 @@ def list_signals(
     )
     if before_id is not None:
         query = query.where(Signal.id < before_id)
-    return [_to_dict(signal, name) for signal, name in db.execute(query).all()]
+    rows = db.execute(query).all()
+    opinions = agent_reports.opinions_at(db, [(s.symbol, s.created_at) for s, _ in rows])
+    return [_to_dict(s, name, found) for (s, name), found in zip(rows, opinions)]
 
 
 @router.post("/verify")
@@ -89,4 +95,5 @@ def get_signal(
     ).first()
     if row is None or row[1].user_id != user.id:
         raise ProjectException(ErrorCode.SIGNAL404_1)
-    return _to_dict(row[0], row[1].name)
+    [opinions] = agent_reports.opinions_at(db, [(row[0].symbol, row[0].created_at)])
+    return _to_dict(row[0], row[1].name, opinions)

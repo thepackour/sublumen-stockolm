@@ -6,7 +6,7 @@ from app.container import container
 from app.core.config import settings
 
 llm = ChatGoogleGenerativeAI(
-    model="gemini-3.5-flash-lite",
+    model=settings.GEMINI_MODEL,
     temperature=0.7,
     max_tokens=None,
     timeout=None,

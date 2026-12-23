@@ -11,6 +11,7 @@ from app.ai.tools import (
 from app.ai.tools.news_tools import NewsTool
 from app.clients.dart_client import DartClient
 from app.clients.expo_push_client import ExpoPushClient
+from app.clients.jongto_client import JongtoClient
 from app.clients.kis_client import KisClient, StoredToken
 from app.clients.fdr_client import FdrClient
 from app.services.stock_search_service import StockSearchService
@@ -24,6 +25,7 @@ from app.repositories.corp_info_repository import CorpInfoRepository
 from app.repositories.postgres_news_embedding_repository import NewsEmbeddingRepository
 from app.repositories.postgres_news_repository import NewsRepository
 from app.services.exchange_rate_service import ExchangeRateService
+from app.services.financial_agent import FinancialAgent
 from app.services.financial_statement_service import FinancialStatementService
 from app.services.news_collect_service import NewsCollectService
 from app.services.news_embedding_service import NewsEmbeddingService
@@ -34,6 +36,7 @@ from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 from app.services.reconciliation_service import ReconciliationService
 from app.services.weekly_report_service import WeeklyReportService
+from app.services.sentiment_agent import SentimentAgent
 from app.services.signal_service import SignalService
 from app.services.technical_analysis_service import TechnicalAnalysisService
 from app.services.stock_overview_service import StockOverviewService
@@ -44,6 +47,18 @@ def _analysis_llm():
     # Imported lazily: the chat agent module builds its LLM client on import.
     from app.ai.agent import llm
     return llm
+
+
+def _sentiment_llm():
+    # Temperature 0: the same titles should get the same labels.
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    return ChatGoogleGenerativeAI(
+        model=settings.GEMINI_MODEL,
+        temperature=0,
+        timeout=60,
+        max_retries=2,
+        google_api_key=settings.GEMINI_API_KEY,
+    )
 
 
 def _token_key() -> str:
@@ -143,6 +158,8 @@ class Container:
             self.dart_client,
             self.corp_info_repository,
         )
+        self.financial_agent = FinancialAgent(self.financial_statement_service)
+        self.sentiment_agent = SentimentAgent(JongtoClient(), _sentiment_llm)
         self.news_query_service = NewsQueryService(
             self.news_repository,
             self.news_embedding_repository,
@@ -170,6 +187,7 @@ class Container:
             self.technical_analysis_service,
             self.notification_service,
             _analysis_llm,
+            financial_agent=self.financial_agent,
         )
 
         # tools

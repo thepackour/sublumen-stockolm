@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
+import { AgentOpinions } from '@/components/agent-opinions';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { WeeklyReportCard } from '@/components/weekly-report-card';
@@ -231,6 +232,7 @@ function OrderCard({
           ))}
         </>
       )}
+      {!compact && <AgentOpinions opinions={order.opinions} />}
       {children}
     </Card>
   );

@@ -7,6 +7,7 @@ if os.getenv("ENV") != "docker":
 
 class Settings:
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     DATABASE_URL: str = os.getenv(
         "DB_URL",
         "postgresql+psycopg2://postgres:postgres@localhost:5432/stockolm",
@@ -45,6 +46,13 @@ class Settings:
     # Daily-bar signals run after the KRX close (15:30 KST), Mon-Fri.
     SIGNAL_JOB_HOUR: int = int(os.getenv("SIGNAL_JOB_HOUR", "16"))
     SIGNAL_JOB_MINUTE: int = int(os.getenv("SIGNAL_JOB_MINUTE", "10"))
+
+    # Financial (DART) check of the watched stocks, before the signal job.
+    FINANCIAL_JOB_HOUR: int = int(os.getenv("FINANCIAL_JOB_HOUR", "15"))
+    FINANCIAL_JOB_MINUTE: int = int(os.getenv("FINANCIAL_JOB_MINUTE", "50"))
+    # Community mood check, once a day before the signal job.
+    SENTIMENT_JOB_HOUR: int = int(os.getenv("SENTIMENT_JOB_HOUR", "15"))
+    SENTIMENT_JOB_MINUTE: int = int(os.getenv("SENTIMENT_JOB_MINUTE", "55"))
 
     # 한국투자증권 Open API (stage 2: paper account only). Only the worker
     # container gets these (backend/kis.env), so the API process cannot

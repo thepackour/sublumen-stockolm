@@ -5,6 +5,7 @@ from app.schemas.news_embedding import NewsEmbedding
 from app.schemas.news_keyword import NewsKeyword
 from app.schemas.trading import (
     AccountSnapshot,
+    AgentReport,
     AgentRun,
     AnalysisSummary,
     BrokerStatus,
@@ -27,6 +28,7 @@ __all__ = [
     "AccountSnapshot",
     "BrokerStatus",
     "BrokerToken",
+    "AgentReport",
     "AgentRun",
     "AnalysisSummary",
     "CorpInfo",

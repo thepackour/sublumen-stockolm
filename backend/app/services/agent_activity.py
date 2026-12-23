@@ -17,9 +17,9 @@ from app.schemas.trading import AgentRun
 # id -> (label, Material Symbols icon, built yet?)
 AGENTS: dict[str, tuple[str, str, bool]] = {
     "news": ("뉴스", "newspaper", True),
-    "sentiment": ("정서", "sentiment_satisfied", False),
+    "sentiment": ("정서", "sentiment_satisfied", True),
     "technical": ("기술", "candlestick_chart", True),
-    "financial": ("재무", "account_balance", False),
+    "financial": ("재무", "account_balance", True),
     "hub": ("허브", "hub", True),
     "risk": ("리스크", "shield", True),
     "order": ("주문", "bolt", True),

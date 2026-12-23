@@ -222,7 +222,8 @@ class StockOverviewService:
         division = "CFS" if "CFS" in divisions else "OFS"
         found: dict[str, dict] = {}
         for item in items:
-            name = (item.get("account_nm") or "").strip()
+            # DART also writes "당기순이익(손실)".
+            name = (item.get("account_nm") or "").split("(")[0].strip()
             if item.get("fs_div", division) != division or name not in KEY_ACCOUNTS or name in found:
                 continue
             found[name] = {

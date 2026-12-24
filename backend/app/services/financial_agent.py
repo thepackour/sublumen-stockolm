@@ -1,4 +1,4 @@
-"""Financial agent: is the company healthy, judging by its DART reports?
+"""Financial agent: is the company healthy, judging by its DART or SEC reports?
 
 Fixed rules read the numbers and give a first verdict. An LLM then explains
 what the numbers mean together and may move the verdict by one step, but never
@@ -17,7 +17,7 @@ from app.core.exceptions import ProjectException
 from app.schemas.trading import AgentReport
 from app.services import agent_reports
 from app.services.agent_interpreter import Fact, interpret
-from app.services.agent_reports import KRX_SYMBOL, MAX_REASONS, Opinion
+from app.services.agent_reports import KRX_SYMBOL, MAX_REASONS, US_SYMBOL, Opinion
 
 AGENT = "financial"
 VIEWER_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
@@ -43,7 +43,7 @@ REVENUE_RISE = 5
 
 
 ROLE = """너는 회사의 재무제표만 보는 재무 분석 전문가다. 주가나 뉴스는 다른 담당이 본다.
-아래는 한 회사가 금융감독원에 낸 보고서에서 뽑은 숫자와 특징이다.
+아래는 한 회사가 감독기관에 낸 보고서에서 뽑은 숫자와 특징이다.
 - 이익이 한 번 좋아지거나 나빠진 것인지, 여러 해 이어진 흐름인지 구분한다.
 - 매출과 이익이 다르게 움직이면 그 뜻을 설명한다.
 - 이익이 늘어도 빚이 빠르게 늘었다면 함께 본다.
@@ -56,13 +56,19 @@ class Report:
     kind: str
     receipt_no: str | None
     accounts: dict[str, dict]  # account name -> DART row
+    currency: str = "KRW"
+    # Set for reports that are not from DART.
+    basis_text: str | None = None
+    link: str | None = None
 
     @property
     def basis(self) -> str:
-        return f"{self.year}년 {PERIODS[self.kind][1]}"
+        return self.basis_text or f"{self.year}년 {PERIODS[self.kind][1]}"
 
     @property
     def url(self) -> str | None:
+        if self.link:
+            return self.link
         return VIEWER_URL.format(self.receipt_no) if self.receipt_no else None
 
     def amount(self, name: str, column: str = "thstrm_amount") -> float | None:
@@ -92,11 +98,18 @@ def _amount(value) -> float | None:
         return None
 
 
-def _won(value: float) -> str:
+CURRENCY_LABEL = {"KRW": "원", "USD": "달러", "EUR": "유로", "JPY": "엔", "CNY": "위안"}
+
+
+def _money(value: float, currency: str = "KRW") -> str:
+    unit = CURRENCY_LABEL.get(currency, currency)
     sign, value = ("-" if value < 0 else ""), abs(value)
     if value >= 1e12:
-        return f"{sign}{value / 1e12:,.1f}조 원"
-    return f"{sign}{value / 1e8:,.0f}억 원"
+        return f"{sign}{value / 1e12:,.1f}조 {unit}"
+    if currency != "KRW" and value < 1e10:
+        # 1억 dollars is a lot: keep the decimals.
+        return f"{sign}{value / 1e8:,.2f}억 {unit}"
+    return f"{sign}{value / 1e8:,.0f}억 {unit}"
 
 
 def _growth(now: float | None, before: float | None) -> float | None:
@@ -164,11 +177,11 @@ def find_problems_and_strengths(latest: Report, annual: Report | None) -> tuple[
         findings.append(Finding(-3, f"본업에서 {loss_years}년 연속 적자예요", critical=True))
     elif profit is not None and profit < 0:
         if profit_before is not None and profit_before >= 0:
-            findings.append(Finding(-2, f"본업이 흑자에서 적자({_won(profit)})로 돌아섰어요"))
+            findings.append(Finding(-2, f"본업이 흑자에서 적자({_money(profit, latest.currency)})로 돌아섰어요"))
         else:
-            findings.append(Finding(-2, f"본업에서 적자({_won(profit)})가 나고 있어요"))
+            findings.append(Finding(-2, f"본업에서 적자({_money(profit, latest.currency)})가 나고 있어요"))
     elif profit is not None and profit_before is not None and profit_before < 0:
-        findings.append(Finding(1, f"본업이 적자에서 흑자({_won(profit)})로 돌아섰어요"))
+        findings.append(Finding(1, f"본업이 적자에서 흑자({_money(profit, latest.currency)})로 돌아섰어요"))
     else:
         growth = _growth(profit, profit_before)
         if growth is not None and growth <= PROFIT_DROP:
@@ -182,7 +195,12 @@ def find_problems_and_strengths(latest: Report, annual: Report | None) -> tuple[
     elif growth is not None and growth >= REVENUE_RISE:
         findings.append(Finding(1, f"매출이 1년 전보다 {growth:.0f}% 늘었어요"))
 
-    if equity is not None and equity <= 0:
+    if equity is not None and equity <= 0 and latest.currency != "KRW" and profit is not None and profit > 0:
+        # Buying back their own shares does this to many healthy US companies.
+        findings.append(Finding(
+            -1, "빚이 가진 재산보다 많아요. 돈을 벌면서 자기 회사 주식을 많이 사들인 회사도 이렇게 될 수 있어요"
+        ))
+    elif equity is not None and equity <= 0:
         findings.append(Finding(-4, "빚이 가진 재산보다 많아요 (완전 자본잠식)", critical=True, kind="capital"))
     elif equity is not None and capital and equity < capital:
         findings.append(Finding(-3, "쌓인 적자로 처음 모은 자본금까지 줄었어요 (자본잠식)", critical=True, kind="capital"))
@@ -235,10 +253,10 @@ def list_facts(latest: Report, annual: Report | None) -> list[Fact]:
     for name, key in (("매출", "revenue"), ("본업 이익(영업이익)", "operating_profit")):
         now, before = data[key], data[f"{key}_before"]
         if now is not None:
-            compared = f", 1년 전 같은 기간에는 {_won(before)}" if before is not None else ""
-            facts.append(Fact(f"{name}이 {_won(now)}{compared}이에요", url=latest.url))
+            compared = f", 1년 전 같은 기간에는 {_money(before, latest.currency)}" if before is not None else ""
+            facts.append(Fact(f"{name}이 {_money(now, latest.currency)}{compared}이에요", url=latest.url))
     yearly = [
-        f"{annual.year - ago}년 {_won(value)}"
+        f"{annual.year - ago}년 {_money(value, annual.currency)}"
         for ago, value in enumerate(data["yearly_operating_profit"]) if value is not None
     ]
     if len(yearly) > 1:
@@ -303,9 +321,10 @@ class FinancialAgent:
 
     def __init__(
             self, financial_statement_service, today=None,
-            llm_factory: Callable[[], object] | None = None,
+            llm_factory: Callable[[], object] | None = None, us_reports=None,
     ):
         self.llm_factory = llm_factory
+        self.us_reports = us_reports
         self.statements = financial_statement_service
         self.today = today or date.today
 
@@ -314,9 +333,26 @@ class FinancialAgent:
         return parse_report(year, kind, result.get("items") or [])
 
     def assess(self, symbol: str, previous: AgentReport | None = None) -> Opinion | None:
-        """Judge the newest filed report. None when DART has none (ETF, US stock)."""
-        if not KRX_SYMBOL.match(symbol):
+        """Judge the newest filed report. None when there is none (e.g. an ETF)."""
+        if US_SYMBOL.match(symbol):
+            reports = self.us_reports.load(symbol, self.today()) if self.us_reports else None
+        elif KRX_SYMBOL.match(symbol):
+            reports = self._dart_reports(symbol)
+        else:
+            reports = None
+        if reports is None:
             return None
+        latest, annual = reports
+        opinion, facts = judge(latest, annual), list_facts(latest, annual)
+        opinion.data["facts"] = [fact.text for fact in facts]
+        if self.llm_factory is None:
+            return opinion
+        return interpret(
+            self.llm_factory, ROLE, facts, opinion, _footer(latest),
+            previous, locked=opinion.data["critical"],
+        )
+
+    def _dart_reports(self, symbol: str) -> tuple[Report, Report | None] | None:
         latest = annual = None
         try:
             for year, kind in report_periods(self.today()):
@@ -333,16 +369,7 @@ class FinancialAgent:
             if exc.code == ErrorCode.FS404_1.code:  # not a company DART knows
                 return None
             raise
-        if latest is None:
-            return None
-        opinion, facts = judge(latest, annual), list_facts(latest, annual)
-        opinion.data["facts"] = [fact.text for fact in facts]
-        if self.llm_factory is None:
-            return opinion
-        return interpret(
-            self.llm_factory, ROLE, facts, opinion, _footer(latest),
-            previous, locked=opinion.data["critical"],
-        )
+        return None if latest is None else (latest, annual)
 
     def run(self, db: Session) -> str:
         """Check every watched stock and return a short public result."""

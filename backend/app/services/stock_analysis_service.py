@@ -2,7 +2,7 @@
 detailed explanation, save it, and push a notification when it is done.
 
 A finished analysis stays valid until the next market close (16:00 KST on a
-weekday), so asking again before then loads the saved result.
+weekday, 07:00 KST the morning after for US stocks), so asking again before then loads the saved result.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.logger import logger
 from app.schemas.trading import StockAnalysis
+from app.services.agent_reports import US_SYMBOL
 
 KST = ZoneInfo("Asia/Seoul")
 # A RUNNING row older than this is treated as lost (e.g. the server restarted).
@@ -51,6 +52,8 @@ class AnalysisOutput(BaseModel):
 ANALYSIS_PROMPT = """너는 주식 분석 에이전트들(차트·기술, 재무, 뉴스)의 결과를 모아 정리하는 설명 담당이다.
 아래 자료만 근거로 {name}({symbol})을 분석하라. 자료에 없는 사실은 지어내지 않는다.
 자료에 financial_agent가 있으면 재무 카드의 tone은 그 verdict를 따른다(POSITIVE=good, NEUTRAL=neutral, NEGATIVE=bad).
+자료에 serious_disclosures가 있으면 심각한 위험을 알리는 공시이므로 뉴스 카드와 detail에서 반드시 먼저 알린다.
+금액의 단위는 currency를 따른다(USD=달러).
 자료가 비어 있는 항목은 label을 "자료 없음", tone을 neutral로 하고 그 이유를 짧게 쓴다.
 
 읽는 사람은 금융 초보자다. 전문 용어는 쉬운 말로 풀어 쓴다.
@@ -73,13 +76,16 @@ CHAT_PROMPT = """너는 Stock-olm 앱의 분석 도우미다. 아래는 {name}({
 """
 
 
-def next_valid_until(now: datetime) -> datetime:
-    """The next 16:00 KST on a weekday after ``now`` (daily data updates then)."""
+def next_valid_until(now: datetime, is_us: bool = False) -> datetime:
+    """The next 16:00 KST on a weekday after ``now`` (daily data updates then).
+
+    US days end at 05:00 or 06:00 KST the next morning, Tuesday to Saturday.
+    """
     local = now.astimezone(KST)
-    candidate = datetime.combine(local.date(), time(16, 0), KST)
+    candidate = datetime.combine(local.date(), time(7, 0) if is_us else time(16, 0), KST)
     if candidate <= local:
         candidate += timedelta(days=1)
-    while candidate.weekday() >= 5:
+    while candidate.weekday() in ((6, 0) if is_us else (5, 6)):
         candidate += timedelta(days=1)
     return candidate.astimezone(timezone.utc)
 
@@ -115,7 +121,9 @@ class StockAnalysisService:
             runner: Callable[[Callable[[], None]], None] = _thread_runner,
             clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
             financial_agent=None,
+            disclosure_risks: Callable[[str], tuple[list, list] | None] | None = None,
     ):
+        self.disclosure_risks = disclosure_risks
         self.session_factory = session_factory
         self.overview_service = overview_service
         self.technical_analysis_service = technical_analysis_service
@@ -234,6 +242,13 @@ class StockAnalysisService:
                 overview["financial_agent"] = opinion.as_dict() if opinion else None
             except Exception:
                 logger.info("financial agent not available for %s", symbol, exc_info=True)
+        if self.disclosure_risks is not None and US_SYMBOL.match(symbol):
+            try:
+                serious, cautions = self.disclosure_risks(symbol) or ([], [])
+                overview["serious_disclosures"] = [f"{r.text} ({r.date})" for r in serious]
+                overview["disclosures_to_know"] = [f"{r.text} ({r.date})" for r in cautions]
+            except Exception:
+                logger.info("disclosures not available for %s", symbol, exc_info=True)
         return overview
 
     def run(self, analysis_id: int) -> None:
@@ -260,7 +275,9 @@ class StockAnalysisService:
                     "data": data,
                 }
                 analysis.status = "DONE"
-                analysis.valid_until = next_valid_until(self.clock())
+                analysis.valid_until = next_valid_until(
+                    self.clock(), is_us=bool(US_SYMBOL.match(analysis.symbol))
+                )
             except Exception as exc:
                 logger.exception("stock analysis %d failed", analysis_id)
                 analysis.status = "FAILED"

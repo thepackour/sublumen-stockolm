@@ -10,3 +10,4 @@ class StockInfo:
     industry: str | None
     is_domestic: bool
     currency: str | None
+    english_name: str | None = None  # searchable too, when `name` is Korean

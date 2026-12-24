@@ -27,6 +27,7 @@ MAX_REASONS = 3
 ANALYSED_WITHIN = timedelta(days=30)
 WORKERS = 4  # stocks checked at the same time
 KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
+US_SYMBOL = re.compile(r"^[A-Z]{1,5}([.-][A-Z])?$")  # AAPL, BRK.B
 # News, moods and charts are old the next day; a financial report stays the newest one.
 MAX_AGE = {agent: timedelta(hours=24) for agent in ("news", "sentiment", "technical")}
 

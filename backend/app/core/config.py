@@ -26,6 +26,10 @@ class Settings:
         os.getenv("STOCK_CATALOG_CACHE_TTL_SECONDS", "86400")
     )
 
+    # The SEC (US company reports) asks automated clients for a contact address.
+    # Empty: no financials and no filing checks for US stocks.
+    SEC_CONTACT_EMAIL: str = os.getenv("SEC_CONTACT_EMAIL", "")
+
     # Auth (single-user app). Generate JWT_SECRET with `openssl rand -hex 32`.
     JWT_SECRET: str = os.getenv("JWT_SECRET", "")
     JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", str(60 * 24 * 7)))

@@ -34,12 +34,16 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
-function formatWon(value: number | null) {
+const CURRENCY_LABEL: Record<string, string> = { USD: '달러', EUR: '유로', JPY: '엔', CNY: '위안' };
+
+function formatAmount(value: number | null, currency = 'KRW') {
   if (value === null) return '-';
   const abs = Math.abs(value);
-  if (abs >= 1e12) return `${formatNumber(value / 1e12, 1)}조`;
-  if (abs >= 1e8) return `${formatNumber(value / 1e8)}억`;
-  return formatNumber(value);
+  const unit = currency === 'KRW' ? '' : ` ${CURRENCY_LABEL[currency] ?? currency}`;
+  if (abs >= 1e12) return `${formatNumber(value / 1e12, 1)}조${unit}`;
+  // 1억 dollars is a lot: keep the decimals.
+  if (abs >= 1e8) return `${formatNumber(value / 1e8, unit && abs < 1e10 ? 2 : 0)}억${unit}`;
+  return `${formatNumber(value)}${unit}`;
 }
 
 function formatTime(iso: string | null) {
@@ -517,12 +521,12 @@ function FinancialsCard({ overview }: { overview: StockOverview }) {
       <ThemedText type="smallBold">재무 상태</ThemedText>
       {!f ? (
         <ThemedText type="small" themeColor="textSecondary">
-          {overview.is_domestic ? '공시된 재무 자료를 찾지 못했습니다.' : '해외 종목은 재무 자료를 아직 지원하지 않습니다.'}
+          공시된 재무 자료를 찾지 못했습니다.
         </ThemedText>
       ) : (
         <>
           <ThemedText type="small" themeColor="textMuted">
-            {f.business_year}년 사업보고서 · {f.statement} 기준 · 전년 대비
+            {f.basis ?? `${f.business_year}년 사업보고서`} · {f.statement} 기준 · 전년 대비
           </ThemedText>
           {f.accounts.map((a) => {
             const growth =
@@ -532,7 +536,7 @@ function FinancialsCard({ overview }: { overview: StockOverview }) {
                 <ThemedText type="small" themeColor="textSecondary" style={{ flex: 1 }}>
                   {a.name}
                 </ThemedText>
-                <ThemedText type="smallBold">{formatWon(a.current)}</ThemedText>
+                <ThemedText type="smallBold">{formatAmount(a.current, f.currency)}</ThemedText>
                 <ThemedText
                   type="small"
                   style={[

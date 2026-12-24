@@ -179,7 +179,7 @@ def test_failed_disclosure_check_is_said_and_recorded():
 def test_no_articles():
     assert assess(count=0).verdict == "NEUTRAL"
     assert assess(count=0, filings=ProjectException(ErrorCode.FS404_1)) is None  # an ETF
-    assert assess(symbol="AAPL") is None
+    assert assess(count=0, symbol="AAPL") is None  # no SEC contact: nothing to look at
 
 
 def test_articles_go_in_clean_once_and_as_data():

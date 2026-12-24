@@ -377,7 +377,8 @@ class HubDecision(Base, TimestampMixin):
     evidence: Mapped[list] = mapped_column(JSON, default=list, nullable=False)  # [{"agent", "text"}]
     close_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     # {"items": all the hub was given, "answers": each vote,
-    #  "popular": decided on only because the stock is popular}
+    #  "popular": decided on only because the stock is popular,
+    #  "held": the stock was in the account}
     data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     model: Mapped[str] = mapped_column(String(60), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(10), nullable=False)

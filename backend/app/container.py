@@ -40,6 +40,7 @@ from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 from app.services.popular_stocks import PopularStockService
 from app.services.reconciliation_service import ReconciliationService
+from app.services.scorecard import Scorecard
 from app.services.weekly_report_service import WeeklyReportService
 from app.services.sentiment_agent import SentimentAgent
 from app.services.signal_service import SignalService
@@ -199,7 +200,10 @@ class Container:
         self.reconciliation_service = ReconciliationService(
             self.order_service, self.notification_service
         )
-        self.weekly_report_service = WeeklyReportService(self.notification_service)
+        self.weekly_report_service = WeeklyReportService(
+            self.notification_service,
+            Scorecard(self.technical_analysis_service.load_prices, self.fdr_client.get_stock_price),
+        )
         self.financial_statement_service = FinancialStatementService(
             self.dart_client,
             self.corp_info_repository,

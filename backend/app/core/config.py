@@ -103,6 +103,8 @@ class Settings:
     DEFAULT_MAX_WEIGHT_PER_SYMBOL: float = float(
         os.getenv("DEFAULT_MAX_WEIGHT_PER_SYMBOL", "0.2")
     )
+    # Sell a holding once it closes this far below its buy price.
+    DEFAULT_STOP_LOSS_RATE: float = float(os.getenv("DEFAULT_STOP_LOSS_RATE", "0.1"))
 
     # Read-only public status page (/status). Off unless set to "true".
     PUBLIC_STATUS_ENABLED: bool = os.getenv("PUBLIC_STATUS_ENABLED", "false").lower() == "true"

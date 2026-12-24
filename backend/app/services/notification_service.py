@@ -100,10 +100,10 @@ class NotificationService:
         side = _SIDE_LABEL.get(order.side, order.side)
         amount = order.quantity * (order.estimated_price or 0)
         if order.is_auto:
-            title = f"{side} 자동 주문 예정 · {stock_label(db, order.symbol)} {order.quantity}주"
+            title = f"{'손절 ' * order.is_stop_loss}{side} 자동 주문 예정 · {stock_label(db, order.symbol)} {order.quantity}주"
             note = "다음 장 시작 뒤 시장가로 자동 주문합니다. 원하지 않으면 앱에서 취소하세요."
         else:
-            title = f"{side} 승인 요청 · {stock_label(db, order.symbol)} {order.quantity}주"
+            title = f"{'손절 ' * order.is_stop_loss}{side} 승인 요청 · {stock_label(db, order.symbol)} {order.quantity}주"
             note = "앱에서 승인하면 다음 장 시작 뒤 시장가로 주문합니다."
         body = f"약 {amount:,.0f}원 (모의투자). {note}"
         if why:

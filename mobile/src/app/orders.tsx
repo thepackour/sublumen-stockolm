@@ -6,7 +6,7 @@ import { AgentOpinions } from '@/components/agent-opinions';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { WeeklyReportCard } from '@/components/weekly-report-card';
-import { Button, Card, Divider, ErrorText, Field, SideBadge, formatNumber } from '@/components/ui';
+import { Button, Card, Divider, ErrorText, Field, SideBadge, Toggle, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { api, type Order, type OrderStatus, type TradingSettings, type WeeklyReport } from '@/lib/api';
@@ -171,6 +171,7 @@ export default function OrdersScreen() {
 
       {report && <WeeklyReportCard report={report} />}
 
+      {settings && <SafetyCard settings={settings} onSaved={setSettings} />}
       {settings && <LimitsCard settings={settings} onSaved={setSettings} />}
     </Screen>
   );
@@ -192,6 +193,7 @@ function OrderCard({
       <View style={styles.header}>
         <SideBadge side={order.side} />
         <ThemedText type="smallBold" style={{ flex: 1 }}>
+          {order.is_stop_loss ? '손절 · ' : ''}
           {order.name ?? order.symbol} · {order.quantity}주
         </ThemedText>
         <ThemedText type="small" style={{ color: bad ? theme.bad : theme.textSecondary }}>
@@ -234,6 +236,84 @@ function OrderCard({
       )}
       {!compact && <AgentOpinions opinions={order.opinions} />}
       {children}
+    </Card>
+  );
+}
+
+/** Stop-loss and market filter. Older servers do not send these settings. */
+function SafetyCard({
+  settings,
+  onSaved,
+}: {
+  settings: TradingSettings;
+  onSaved: (next: TradingSettings) => void;
+}) {
+  const token = useToken();
+  const current = settings.effective.stop_loss_rate;
+  const [rate, setRate] = useState(current == null ? '' : String(Math.round(current * 1000) / 10));
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  if (current == null) return null;
+
+  const save = async (body: Parameters<typeof api.updateTradingSettings>[1]) => {
+    setSaving(true);
+    setNote(null);
+    try {
+      onSaved(await api.updateTradingSettings(token, body));
+      setNote('저장했습니다.');
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveRate = () => {
+    const value = Number(rate.trim() || '0');
+    if (!(value >= 0 && value <= 50)) {
+      setNote('손절 폭은 0에서 50 사이로 적어 주세요.');
+      return;
+    }
+    void save({ stop_loss_rate: value / 100 });
+  };
+
+  return (
+    <Card>
+      <ThemedText type="smallBold">손절과 시장 필터</ThemedText>
+      <ThemedText type="small">산 가격보다 이만큼 떨어지면 팔기 (%, 0이면 끔)</ThemedText>
+      <Field value={rate} onChangeText={setRate} keyboardType="decimal-pad" />
+      <ThemedText type="small" themeColor="textSecondary">
+        평일 장 마감 가격으로 확인하고, 다음 거래일 장이 열리면 모두 팝니다.
+      </ThemedText>
+      <Button title="손절 폭 저장" onPress={saveRate} loading={saving} />
+      <Divider />
+      <View style={styles.header}>
+        <ThemedText type="small" style={{ flex: 1 }}>
+          손절은 승인 없이 팔기
+        </ThemedText>
+        <Toggle
+          accessibilityLabel="손절은 승인 없이 팔기"
+          value={settings.automation_mode === 'PAPER_AUTO' || !!settings.stop_loss_auto}
+          disabled={saving || settings.automation_mode === 'PAPER_AUTO'}
+          onValueChange={(on) => void save({ stop_loss_auto: on })}
+        />
+      </View>
+      <View style={styles.header}>
+        <ThemedText type="small" style={{ flex: 1 }}>
+          코스피가 200일 평균보다 낮으면 새로 사지 않기
+        </ThemedText>
+        <Toggle
+          accessibilityLabel="코스피가 200일 평균보다 낮으면 새로 사지 않기"
+          value={!!settings.market_filter}
+          disabled={saving}
+          onValueChange={(on) => void save({ market_filter: on })}
+        />
+      </View>
+      {note && (
+        <ThemedText type="small" themeColor="textSecondary">
+          {note}
+        </ThemedText>
+      )}
     </Card>
   );
 }

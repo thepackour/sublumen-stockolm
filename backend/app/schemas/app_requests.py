@@ -64,6 +64,9 @@ class TradingSettingsUpdateRequest(BaseModel):
     max_weight_per_symbol: float | None = Field(default=None, gt=0, le=1)
     max_daily_loss: float | None = Field(default=None, gt=0, le=1_000_000_000)
     whitelist: list[str] | None = Field(default=None, max_length=100)
+    stop_loss_rate: float | None = Field(default=None, ge=0, le=0.5)  # 0: off
+    stop_loss_auto: bool | None = None
+    market_filter: bool | None = None
 
     _whitelist = field_validator("whitelist")(
         lambda value: None if value is None else _clean_symbols(value)

@@ -110,6 +110,10 @@ class Order(Base, TimestampMixin):
         Boolean, default=False, server_default=text("false"), nullable=False
     )
 
+    @property
+    def is_stop_loss(self) -> bool:
+        return self.idempotency_key.startswith("stop:")
+
 
 class Fill(Base, TimestampMixin):
     __tablename__ = "fills"
@@ -259,6 +263,17 @@ class RiskLimit(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     auto_halt_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Sell a holding this far below its buy price (0.1 = 10%). None: the server
+    # default, 0: off.
+    stop_loss_rate: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Stop-loss sells go out without approval, also in APPROVAL mode.
+    stop_loss_auto: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+    # No new buys while KOSPI is below its 200-day average.
+    market_filter: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
 
 
 class Device(Base, TimestampMixin):

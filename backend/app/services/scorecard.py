@@ -19,7 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.logger import logger
-from app.schemas.trading import AgentReport, HubDecision
+from app.schemas.trading import AgentReport, HubDecision, RiskLimit
+from app.services import risk_manager
 from app.services.agent_activity import AGENTS
 from app.services.agent_reports import MAX_AGE, aware
 from app.services.hub_agent import SPECIALISTS
@@ -113,12 +114,16 @@ def technical_sides(prices: pd.DataFrame) -> dict[date, str]:
     return {day: "BUY" if vote > 0 else "SELL" for day, vote in votes.items() if vote}
 
 
-def simulate(market: _Market, start: date, orders: dict[date, list[tuple[str, str]]]) -> dict:
+def simulate(
+    market: _Market, start: date, orders: dict[date, list[tuple[str, str]]], stop_loss: float = 0.0,
+) -> dict:
     """Return of a virtual account that trades each order at the next day's open.
 
-    ``orders`` holds (symbol, side) per day, the preferred buys first.
+    ``orders`` holds (symbol, side) per day, the preferred buys first. A stock that
+    closes ``stop_loss`` below its buy price is sold too, like in the real account.
     """
     cash, held, buys = 1.0, {}, 0
+    paid: dict[str, float] = {}
     waiting: list[tuple[str, str]] = []
     for stamp, day in zip(market.kospi.index, market.days):
         if day < start:
@@ -139,10 +144,15 @@ def simulate(market: _Market, start: date, orders: dict[date, list[tuple[str, st
             ):
                 price = float(frame.at[stamp, "open"]) * (1 + SLIPPAGE)
                 held[symbol] = SLOT / (price * (1 + COMMISSION))
+                paid[symbol] = price
                 cash -= SLOT
                 bought += 1
         buys += bought
-        waiting = halted + orders.get(day, [])
+        fallen = [
+            (symbol, "SELL") for symbol in held
+            if stop_loss and market.prices[symbol]["close"].asof(stamp) <= paid[symbol] * (1 - stop_loss)
+        ]
+        waiting = list(dict.fromkeys(halted + fallen + orders.get(day, [])))
     value = cash + sum(
         shares * float(market.prices[symbol]["close"].iloc[-1]) for symbol, shares in held.items()
     )
@@ -172,6 +182,8 @@ class Scorecard:
         start = decisions[0].decision_date
         symbols = sorted({row.symbol for row in decisions})
         market = self._market(symbols, start, end)
+        risk = db.scalar(select(RiskLimit).where(RiskLimit.user_id == user_id))
+        stop_loss = risk_manager.Limits.from_risk(risk).stop_loss_rate
         reports: dict[tuple[str, str], list[AgentReport]] = {}
         for row in db.scalars(
             select(AgentReport).where(AgentReport.symbol.in_(symbols)).order_by(AgentReport.id)
@@ -182,7 +194,7 @@ class Scorecard:
             "as_of": market.days[-1].isoformat(),
             "agents": self._agents(market, decisions, reports),
             "hub": self._hub(market, decisions),
-            "virtual": self._virtual(market, decisions, start),
+            "virtual": self._virtual(market, decisions, start, stop_loss),
             "without_price": len(symbols) - len(market.prices),
         }
 
@@ -251,7 +263,7 @@ class Scorecard:
         }
 
     @staticmethod
-    def _virtual(market: _Market, decisions: list[HubDecision], start: date) -> dict:
+    def _virtual(market: _Market, decisions: list[HubDecision], start: date, stop_loss: float) -> dict:
         hub, technical = defaultdict(list), defaultdict(list)
         sides = {symbol: technical_sides(frame) for symbol, frame in market.prices.items()}
         # Both only trade stocks the hub looked at that day.
@@ -263,7 +275,7 @@ class Scorecard:
             if side:
                 technical[row.decision_date].append((row.symbol, side))
         return {
-            "hub": simulate(market, start, hub),
-            "technical": simulate(market, start, technical),
+            "hub": simulate(market, start, hub, stop_loss),
+            "technical": simulate(market, start, technical, stop_loss),
             "kospi": round((float(market.kospi.iloc[-1] / market.kospi.iloc[0]) - 1) * 100, 2),
         }

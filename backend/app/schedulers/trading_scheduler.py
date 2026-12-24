@@ -137,7 +137,20 @@ def daily_signal_job():
             else:
                 risk.detail = "통과"
         hub.detail = count_text(decisions) if decisions else "장 마감 판단 완료"
+    if decisions:
+        # The decisions and orders are done; a failure here only costs the summary.
+        try:
+            explain_job()
+        except Exception:
+            logger.exception("하루 요약 실패")
     logger.info("장 마감 신호 작업 완료: 신호 %d건, 주문 제안 %d건", len(signals), len(orders))
+
+
+def explain_job():
+    """Summarise the hub's latest decisions for the app and the dashboard."""
+    with track(SessionLocal, "explainer") as run:
+        with SessionLocal() as db:
+            run.detail = container.explainer_agent.run(db)
 
 
 def _market_now() -> datetime:
@@ -246,6 +259,9 @@ def register_jobs(scheduler: BaseScheduler):
         # runs do not tell whether an opinion was made before; the opinions do.
         have_opinions = set(db.scalars(select(AgentReport.agent).distinct()))
         already_ran -= {"news", "technical"} - have_opinions
+        if "explainer" not in already_ran and settings.HUB_ENABLED:
+            # First start with this agent: explain the last decisions right away.
+            scheduler.add_job(explain_job, id="explainer_first", misfire_grace_time=None)
     for agent, job, hour, minute in opinion_jobs:
         scheduler.add_job(
             job,

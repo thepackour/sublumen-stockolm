@@ -247,7 +247,7 @@
         <span class="muted" id="summary-date"></span>
       </div>
       <div class="summary">
-        <div class="scroll"><p class="summary-text placeholder" id="summary-text">설명 에이전트가 준비되면 어제 분석 요약이 여기에 나와요.</p></div>
+        <div class="scroll"><p class="summary-text placeholder" id="summary-text">아직 분석 요약이 없어요. 허브가 판단한 다음 날부터 여기에 나와요.</p></div>
         <div class="weights" aria-labelledby="weights-title">
           <svg class="pie" id="pie" viewBox="0 0 100 100" role="img" aria-labelledby="weights-title"></svg>
           <div>
@@ -385,7 +385,7 @@
     if (!total) {
       pie.append(svg("circle", { cx: 50, cy: 50, r: 40, fill: "none", stroke: "rgba(255,200,160,.18)", "stroke-width": 16, "stroke-dasharray": "4 4" }));
       const t = svg("text", { x: 50, y: 54, "text-anchor": "middle", fill: "#B8998A", "font-size": 11, "font-family": "inherit" });
-      t.textContent = "준비 중";
+      t.textContent = "자료 없음";
       pie.append(t);
     }
     let angle = -Math.PI / 2;

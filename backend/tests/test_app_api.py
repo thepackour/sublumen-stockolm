@@ -469,7 +469,7 @@ def test_agent_runs_feed_the_public_agent_map(public_client, session_factory, mo
 
     monkeypatch.setattr(settings, "PUBLIC_STATUS_ENABLED", True)
     states = {a["id"]: a["state"] for a in public_client.get("/api/v1/public/agents").json()}
-    assert states["technical"] == "idle" and states["explainer"] == "planned"
+    assert states["technical"] == "idle" and states["explainer"] == "idle"
 
     with track(session_factory, "technical") as run:
         run.detail = "신호 2건"

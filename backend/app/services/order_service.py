@@ -53,6 +53,7 @@ from app.schemas.trading import (
 )
 from app.services import audit, hub_agent, risk_manager
 from app.services.notification_service import NotificationService
+from app.services.stock_names import stock_names
 
 ACCOUNT = "PAPER"
 PAPER_AUTO = "PAPER_AUTO"
@@ -171,14 +172,17 @@ class OrderService:
         notifications: NotificationService,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         buy_danger: Callable[[str], str | None] | None = None,
+        explain: Callable[[HubDecision, str], str] | None = None,
     ):
-        """``buy_danger(symbol)``: reason not to buy, asked just before a hub order."""
+        """``buy_danger(symbol)``: reason not to buy, asked just before a hub order.
+        ``explain(decision, stock name)``: the reason to put in a push."""
         self._broker_factory = broker_factory
         self._broker: KisClient | None = None
         self._config_error: str | None = None
         self.notifications = notifications
         self._clock = clock
         self._buy_danger = buy_danger
+        self._explain = explain
         self._closed_day: date | None = None  # broker said: not a business day
 
     def today(self) -> date:
@@ -338,11 +342,19 @@ class OrderService:
             decision.handled_at = self.clock()
             db.commit()
             if order is not None and order.status == "PROPOSED":
-                self.notifications.send_order_proposal(db, order, "허브 판단")
+                self.notifications.send_order_proposal(
+                    db, order, "허브 판단", why=self._why(db, decision)
+                )
             elif not hub_agent.is_popular(decision) or popular_alerts > 0:
                 popular_alerts -= hub_agent.is_popular(decision)
-                self.notifications.send_hub_decision(db, decision)
+                self.notifications.send_hub_decision(db, decision, self._why(db, decision))
         return created
+
+    def _why(self, db: Session, decision: HubDecision) -> str:
+        if self._explain is None:
+            return decision.summary
+        name = stock_names(db, [decision.symbol]).get(decision.symbol, decision.symbol)
+        return self._explain(decision, name)
 
     @staticmethod
     def _price_from(balance: Balance, symbol: str) -> float:

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user
-from app.schemas.trading import HubDecision
+from app.schemas.trading import AnalysisSummary, HubDecision
 from app.schemas.user import User
 from app.services import hub_agent, popular_stocks
 from app.services.stock_names import stock_names
@@ -17,6 +17,13 @@ router = APIRouter(prefix="/api/v1/hub", tags=["Hub"])
 def list_popular(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The popular stocks of the last picking day."""
     return [popular_stocks.to_dict(row) for row in popular_stocks.latest_picks(db)]
+
+
+@router.get("/summary")
+def latest_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The explainer's summary of the last day, or null before the first one."""
+    row = db.scalar(select(AnalysisSummary).order_by(AnalysisSummary.summary_date.desc()).limit(1))
+    return None if row is None else {"date": row.summary_date, "text": row.text}
 
 
 @router.get("/decisions")

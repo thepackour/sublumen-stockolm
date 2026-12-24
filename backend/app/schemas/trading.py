@@ -388,9 +388,10 @@ class HubDecision(Base, TimestampMixin):
 
 
 class AnalysisSummary(Base, TimestampMixin):
-    """Daily plain-language summary written by the explainer agent (later stage).
+    """Daily plain-language summary written by the explainer agent.
 
-    weights: share of each analysis in that day's decisions, e.g.
+    The public dashboard shows it a day later, so it never mentions the account.
+    weights: share of each analysis among that day's main reasons, e.g.
     {"technical": 0.6, "news": 0.25, "sentiment": 0.15}.
     """
 

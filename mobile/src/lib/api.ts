@@ -127,6 +127,9 @@ export type PopularStock = {
   basis_date: string;
 };
 
+/** The explainer's plain summary of one day of decisions. */
+export type HubSummary = { date: string; text: string };
+
 /** The hub's decision on one stock for one day. */
 export type HubDecision = {
   id: number;
@@ -407,6 +410,7 @@ export const api = {
 
   hubDecisions: (token: string, limit = 100) =>
     request<HubDecision[]>('/api/v1/hub/decisions', { token, query: { limit } }),
+  hubSummary: (token: string) => request<HubSummary | null>('/api/v1/hub/summary', { token }),
   popularStocks: (token: string) => request<PopularStock[]>('/api/v1/hub/popular', { token }),
 
   strategies: (token: string) =>

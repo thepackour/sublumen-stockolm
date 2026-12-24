@@ -78,13 +78,13 @@ class NotificationService:
         db.commit()
         return result
 
-    def send_hub_decision(self, db: Session, decision: HubDecision) -> PushResult:
+    def send_hub_decision(self, db: Session, decision: HubDecision, why: str) -> PushResult:
         """A BUY or SELL of the hub that did not become an order."""
         return self._send(
             db,
             decision.user_id,
             f"허브 판단: {_SIDE_LABEL[decision.action]} · {stock_label(db, decision.symbol)}",
-            f"{decision.summary} {decision.note}.",
+            f"{why} {decision.note}.",
             {"type": "hub", "decision_id": decision.id, "symbol": decision.symbol},
         )
 
@@ -93,7 +93,10 @@ class NotificationService:
             db, user_id, "Stock-olm 테스트 알림", "알림이 잘 도착했습니다.", {"type": "test"}
         )
 
-    def send_order_proposal(self, db: Session, order: Order, config_name: str) -> PushResult:
+    def send_order_proposal(
+        self, db: Session, order: Order, config_name: str, why: str | None = None
+    ) -> PushResult:
+        """``why``: the reason in plain words, in place of the agents' opinions."""
         side = _SIDE_LABEL.get(order.side, order.side)
         amount = order.quantity * (order.estimated_price or 0)
         if order.is_auto:
@@ -102,12 +105,16 @@ class NotificationService:
         else:
             title = f"{side} 승인 요청 · {stock_label(db, order.symbol)} {order.quantity}주"
             note = "앱에서 승인하면 다음 장 시작 뒤 시장가로 주문합니다."
+        body = f"약 {amount:,.0f}원 (모의투자). {note}"
+        if why:
+            body = f"{why}\n{body}"
+        else:
+            body = f"[{config_name}] {body}{agent_reports.push_note(db, order.symbol)}"
         result = self._send(
             db,
             order.user_id,
             title,
-            f"[{config_name}] 약 {amount:,.0f}원 (모의투자). {note}"
-            f"{agent_reports.push_note(db, order.symbol)}",
+            body,
             {"type": "order", "order_id": order.id, "symbol": order.symbol},
         )
         audit.record(

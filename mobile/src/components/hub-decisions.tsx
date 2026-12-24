@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Card, SideBadge } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import type { HubDecision, PopularStock } from '@/lib/api';
+import type { HubDecision, HubSummary, PopularStock } from '@/lib/api';
 
 const ACTION_ORDER = { BUY: 0, SELL: 1, HOLD: 2 };
 
@@ -14,7 +14,13 @@ function shortDate(day: string) {
 }
 
 /** The hub's decisions on its latest day. Tap one for what it was based on. */
-export function HubDecisions({ decisions }: { decisions: HubDecision[] }) {
+export function HubDecisions({
+  decisions,
+  summary,
+}: {
+  decisions: HubDecision[];
+  summary: HubSummary | null;
+}) {
   const day = decisions[0]?.decision_date;
   if (!day) return null;
   const today = decisions
@@ -26,6 +32,7 @@ export function HubDecisions({ decisions }: { decisions: HubDecision[] }) {
   return (
     <Card>
       <ThemedText type="smallBold">허브 판단 · {shortDate(day)}</ThemedText>
+      {summary?.date === day && <ThemedText>{summary.text}</ThemedText>}
       <ThemedText type="small" themeColor="textSecondary">
         AI가 네 가지 분석을 모아 정한 결과입니다. 매수와 매도는 주문 탭에서 승인해야 주문됩니다.
       </ThemedText>

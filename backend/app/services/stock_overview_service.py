@@ -66,7 +66,9 @@ class StockOverviewService:
             news_client,
             chart_days: int = 180,
             part_timeout: float = 12.0,
+            us_reports=None,
     ):
+        self.us_reports = us_reports
         self.stock_search_service = stock_search_service
         self.fdr_client = fdr_client
         self.financial_statement_service = financial_statement_service
@@ -86,15 +88,14 @@ class StockOverviewService:
         stock = self.stock_search_service.find_by_symbol(symbol)
         jobs = {
             "prices": self._pool.submit(self.prices, stock.symbol),
-            "financials": self._pool.submit(self.financials, stock.symbol) if stock.is_domestic else None,
+            "financials": self._pool.submit(
+                self.financials if stock.is_domestic else self.us_financials, stock.symbol
+            ),
             "news": self._pool.submit(self.news, stock.symbol, stock.name),
         }
         fallback = {"prices": {"latest": None, "chart": []}, "financials": None, "news": []}
         results = {}
         for name, job in jobs.items():
-            if job is None:
-                results[name] = fallback[name]
-                continue
             try:
                 results[name] = job.result(timeout=self.part_timeout)
             except FutureTimeout:
@@ -214,6 +215,31 @@ class StockOverviewService:
             if parsed:
                 return {"business_year": year, **parsed}
         return None
+
+    def us_financials(self, symbol: str) -> dict | None:
+        """Key accounts from the latest annual report at the SEC."""
+        reports = self.us_reports.load(symbol, date.today()) if self.us_reports else None
+        annual = reports[1] if reports else None
+        if annual is None:
+            return None
+        accounts = [
+            {
+                "name": name,
+                "current": annual.amount(name), "previous": annual.amount(name, "frmtrm_amount"),
+            }
+            for name in KEY_ACCOUNTS if annual.amount(name) is not None
+        ]
+        debt, equity = annual.amount("부채총계"), annual.amount("자본총계")
+        return {
+            "business_year": annual.year,
+            "statement": "연결",
+            "currency": annual.currency,
+            "basis": annual.basis,
+            "accounts": accounts,
+            # Without equity of its own the ratio means nothing.
+            "debt_ratio": round(debt / equity * 100, 1)
+            if debt is not None and equity is not None and equity > 0 else None,
+        }
 
     @staticmethod
     def _parse_accounts(items: list[dict]) -> dict | None:

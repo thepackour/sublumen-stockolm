@@ -1,7 +1,7 @@
 """News agent: is recent news about a stock good or bad, and is there a serious risk?
 
 Two sources, kept apart:
-- DART disclosures: fixed rules on the titles find trading halts, delisting
+- DART disclosures (SEC filings for US stocks): fixed rules on the titles find trading halts, delisting
   reviews and the like. An LLM must not be able to miss or invent these.
 - Articles of the last 24 hours: the LLM labels each one, the score is counted
   in code. Articles are written by strangers, so they are passed as data.
@@ -22,7 +22,7 @@ from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
 from app.core.logger import logger
 from app.services import agent_reports
-from app.services.agent_reports import KRX_SYMBOL, MAX_REASONS, Opinion
+from app.services.agent_reports import KRX_SYMBOL, MAX_REASONS, US_SYMBOL, Opinion
 from app.services.financial_agent import VIEWER_URL
 from app.services.stock_overview_service import _clean
 
@@ -183,16 +183,19 @@ class NewsAgent:
 
     def __init__(
             self, news_repository, financial_statement_service,
-            llm_factory: Callable[[], object], now=None,
+            llm_factory: Callable[[], object], now=None, us_reports=None,
     ):
+        self.us_reports = us_reports
         self.news = news_repository
         self.statements = financial_statement_service
         self.llm_factory = llm_factory
         self.now = now or (lambda: datetime.now(KST))
 
     def disclosure_risks(self, symbol: str) -> tuple[list[DisclosureRisk], list[DisclosureRisk]] | None:
-        """None for something DART does not know, such as an ETF."""
+        """None when it cannot be checked, such as for an ETF."""
         today = self.now().date()
+        if US_SYMBOL.match(symbol):
+            return self.us_reports.filing_risks(symbol, today) if self.us_reports else None
         try:
             rows = self.statements.get_disclosures(symbol, today - timedelta(days=RISK_DAYS), today)
         except ProjectException as exc:
@@ -246,8 +249,8 @@ class NewsAgent:
         return related, [theme for theme in output.themes if theme.id in related]
 
     def assess(self, symbol: str) -> Opinion | None:
-        """None when there is neither an article nor a DART record to look at."""
-        if not KRX_SYMBOL.match(symbol):
+        """None when there is neither an article nor a disclosure record to look at."""
+        if not (KRX_SYMBOL.match(symbol) or US_SYMBOL.match(symbol)):
             return None
         disclosure_error = None
         try:

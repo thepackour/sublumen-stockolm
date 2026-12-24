@@ -48,7 +48,12 @@ class StockSearchService:
         normalized_keyword = self._normalize(keyword)
 
         def score(stock: StockInfo) -> tuple[float, float, str]:
-            normalized_name = self._normalize(stock.name)
+            return max(
+                name_score(stock, name) for name in (stock.name, stock.english_name) if name
+            )
+
+        def name_score(stock: StockInfo, name: str) -> tuple[float, float, str]:
+            normalized_name = self._normalize(name)
             normalized_symbol = self._normalize(stock.symbol)
 
             if normalized_keyword == normalized_symbol:

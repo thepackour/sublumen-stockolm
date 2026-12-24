@@ -12,6 +12,7 @@ from app.ai.tools.news_tools import NewsTool
 from app.clients.dart_client import DartClient
 from app.clients.expo_push_client import ExpoPushClient
 from app.clients.jongto_client import JongtoClient
+from app.clients.sec_client import SecClient
 from app.clients.kis_client import KisClient, KisRankingClient, StoredToken
 from app.clients.krx_client import KrxClient
 from app.clients.fdr_client import FdrClient
@@ -47,6 +48,7 @@ from app.services.sentiment_agent import SentimentAgent
 from app.services.signal_service import SignalService
 from app.services.technical_agent import TechnicalAgent
 from app.services.technical_analysis_service import TechnicalAnalysisService
+from app.services.us_reports import UsReports
 from app.services.stock_overview_service import StockOverviewService
 from app.services.stock_analysis_service import StockAnalysisService
 
@@ -168,6 +170,7 @@ class Container:
             settings.DART_BASE_URL,
             settings.DART_TIMEOUT_SECONDS,
         )
+        self.us_reports = UsReports(SecClient(settings.SEC_CONTACT_EMAIL))
         self.embedding_client = EmbeddingClient()
         self.fdr_client = FdrClient()
         self.expo_push_client = ExpoPushClient()
@@ -212,12 +215,13 @@ class Container:
             self.corp_info_repository,
         )
         self.financial_agent = FinancialAgent(
-            self.financial_statement_service, llm_factory=_agent_llm
+            self.financial_statement_service, llm_factory=_agent_llm, us_reports=self.us_reports,
         )
         self.technical_agent = TechnicalAgent(self.technical_analysis_service, _agent_llm)
         self.sentiment_agent = SentimentAgent(JongtoClient(), _agent_llm)
         self.news_agent = NewsAgent(
-            self.news_repository, self.financial_statement_service, _agent_llm
+            self.news_repository, self.financial_statement_service, _agent_llm,
+            us_reports=self.us_reports,
         )
         self.popular_stock_service = PopularStockService(KrxClient(), build_kis_ranking_client)
         self.hub_agent = HubAgent(
@@ -247,6 +251,7 @@ class Container:
             self.financial_statement_service,
             self.news_repository,
             self.news_client,
+            us_reports=self.us_reports,
         )
         self.stock_analysis_service = StockAnalysisService(
             SessionLocal,
@@ -255,6 +260,7 @@ class Container:
             self.notification_service,
             _analysis_llm,
             financial_agent=self.financial_agent,
+            disclosure_risks=self.news_agent.disclosure_risks,
         )
 
         # tools

@@ -332,6 +332,9 @@ export type StockOverview = {
     statement: string;
     accounts: { name: string; current: number | null; previous: number | null }[];
     debt_ratio: number | null;
+    // Only for overseas stocks.
+    currency?: string;
+    basis?: string;
   } | null;
   news: { title: string; summary: string | null; url: string | null; published_at: string | null }[];
 };

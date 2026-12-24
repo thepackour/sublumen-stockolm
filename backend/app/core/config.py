@@ -59,6 +59,11 @@ class Settings:
     SENTIMENT_JOB_HOUR: int = int(os.getenv("SENTIMENT_JOB_HOUR", "15"))
     SENTIMENT_JOB_MINUTE: int = int(os.getenv("SENTIMENT_JOB_MINUTE", "55"))
 
+    # Popular stocks are picked right after the close, before the opinions above,
+    # so that these cover the new stocks too.
+    POPULAR_JOB_HOUR: int = int(os.getenv("POPULAR_JOB_HOUR", "15"))
+    POPULAR_JOB_MINUTE: int = int(os.getenv("POPULAR_JOB_MINUTE", "32"))
+
     # Chart check. After the close, so that today's price is in; just before the
     # signal job, so that its orders can show the opinion.
     TECHNICAL_JOB_HOUR: int = int(os.getenv("TECHNICAL_JOB_HOUR", "16"))
@@ -81,6 +86,13 @@ class Settings:
     KIS_ACCOUNT_NO: str = os.getenv("KIS_ACCOUNT_NO", "")
     KIS_PAPER_URL: str = os.getenv(
         "KIS_PAPER_URL", "https://openapivts.koreainvestment.com:29443"
+    )
+    # Optional: a live (실전투자) app key, used only to read the "조회 상위" ranking
+    # when the paper key may not. It is never used for orders or accounts.
+    KIS_RANKING_APP_KEY: str = os.getenv("KIS_RANKING_APP_KEY", "")
+    KIS_RANKING_APP_SECRET: str = os.getenv("KIS_RANKING_APP_SECRET", "")
+    KIS_LIVE_URL: str = os.getenv(
+        "KIS_LIVE_URL", "https://openapi.koreainvestment.com:9443"
     )
     # The paper API refuses calls closer than about 1 second (EGW00201).
     KIS_MIN_INTERVAL_SECONDS: float = float(os.getenv("KIS_MIN_INTERVAL_SECONDS", "1.1"))

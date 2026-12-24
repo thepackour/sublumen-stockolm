@@ -1,4 +1,4 @@
-"""Ask the hub about the watched stocks without storing or ordering anything.
+"""Ask the hub about your own stocks (or --symbols) without storing or ordering anything.
 
 Run in the worker container, with one or more models to compare:
 
@@ -30,7 +30,7 @@ def main():
 
     with SessionLocal() as db:
         user_id = db.scalar(select(StrategyConfig.user_id).limit(1))
-        for symbol in args.symbols or agent_reports.watched_symbols(db):
+        for symbol in args.symbols or agent_reports.own_symbols(db):
             technical = agent_reports.latest(db, "technical", symbol)
             if technical is None:
                 print(f"\n== {symbol}: 기술 의견이 없어 건너뜀")

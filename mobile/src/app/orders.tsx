@@ -89,7 +89,7 @@ export default function OrdersScreen() {
   const confirmApprove = (order: Order) => {
     const side = order.side === 'BUY' ? '매수' : '매도';
     Alert.alert(
-      `${order.symbol} ${order.quantity}주 ${side}`,
+      `${order.name ?? order.symbol} ${order.quantity}주 ${side}`,
       `약 ${formatNumber(order.estimated_amount)}원, 모의투자 계좌입니다.\n승인하면 장 시작(09:00) 뒤 서버가 한 번 더 점검하고 시장가로 주문합니다.`,
       [
         { text: '취소', style: 'cancel' },
@@ -192,7 +192,7 @@ function OrderCard({
       <View style={styles.header}>
         <SideBadge side={order.side} />
         <ThemedText type="smallBold" style={{ flex: 1 }}>
-          {order.symbol} · {order.quantity}주
+          {order.name ?? order.symbol} · {order.quantity}주
         </ThemedText>
         <ThemedText type="small" style={{ color: bad ? theme.bad : theme.textSecondary }}>
           {order.is_auto && order.status === 'APPROVED'

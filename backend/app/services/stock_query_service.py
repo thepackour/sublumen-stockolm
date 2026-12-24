@@ -1,10 +1,12 @@
 from app.clients.fdr_client import FdrClient
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import pandas as pd
 
 from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
+from app.core.logger import logger
 from app.services.stock_search_service import StockSearchService
 
 
@@ -17,6 +19,20 @@ class StockQueryService:
     ):
         self.stock_search_service = stock_search_service
         self.fdr_client = fdr_client
+
+    def without_prices(self, symbols: list[str]) -> list[str]:
+        """The codes with no price in the last month: mistyped, or no longer listed."""
+        start = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+
+        def is_missing(symbol: str) -> bool:
+            try:
+                return self.fdr_client.get_stock_price(symbol, start).empty
+            except Exception:
+                logger.warning("시세를 읽지 못한 종목 코드: %s", symbol)
+                return True
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            return [s for s, missing in zip(symbols, pool.map(is_missing, symbols)) if missing]
 
     def get_stock_history(self, symbol, start_date = None, end_date = None):
 

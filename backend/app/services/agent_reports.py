@@ -6,19 +6,26 @@ Only the risk manager sizes orders.
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.logger import logger
-from app.schemas.trading import AgentReport, Position, StrategyConfig
+from app.schemas.trading import AgentReport, Position, StockAnalysis, StrategyConfig
+from app.services import popular_stocks
 from app.services.agent_activity import AGENTS
 
+KST = ZoneInfo("Asia/Seoul")
 VERDICT_LABEL = {"POSITIVE": "긍정", "NEUTRAL": "중립", "NEGATIVE": "주의"}
 MAX_REASONS = 3
+# Stocks analysed in the app this recently are watched too.
+ANALYSED_WITHIN = timedelta(days=30)
+WORKERS = 4  # stocks checked at the same time
 KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
 # News, moods and charts are old the next day; a financial report stays the newest one.
 MAX_AGE = {agent: timedelta(hours=24) for agent in ("news", "sentiment", "technical")}
@@ -63,7 +70,7 @@ def save(db: Session, agent: str, symbol: str, opinion: Opinion) -> AgentReport:
     return row
 
 
-def watched_symbols(db: Session) -> list[str]:
+def own_symbols(db: Session) -> list[str]:
     """Stocks in an enabled strategy, plus those held in the account."""
     symbols = {
         symbol.strip().upper()
@@ -76,23 +83,55 @@ def watched_symbols(db: Session) -> list[str]:
     return sorted(symbols)
 
 
-def run_watched(db: Session, agent: str, assess: Callable[[str], Opinion | None]) -> str:
-    """Store the agent's opinion on every watched stock; return a public result."""
+def analysed_symbols(db: Session, user_id: int | None = None) -> list[str]:
+    """Stocks analysed in the app lately (by one user, or by anyone), newest first."""
+    query = select(StockAnalysis.symbol).where(
+        StockAnalysis.created_at >= datetime.now(timezone.utc) - ANALYSED_WITHIN
+    )
+    if user_id is not None:
+        query = query.where(StockAnalysis.user_id == user_id)
+    return list(db.scalars(
+        query.group_by(StockAnalysis.symbol).order_by(func.max(StockAnalysis.id).desc())
+    ))
+
+
+def watched_symbols(db: Session) -> list[str]:
+    """Every stock the agents check: the user's own, those analysed in the app
+    lately, then the popular ones."""
+    analysed = [symbol for symbol in analysed_symbols(db) if KRX_SYMBOL.match(symbol)]
+    popular = [row.symbol for row in popular_stocks.active(db, datetime.now(KST).date())]
+    return list(dict.fromkeys([*own_symbols(db), *analysed, *popular]))
+
+
+def run_watched(
+    db: Session, agent: str, assess: Callable[[str, AgentReport | None], Opinion | None],
+    workers: int = WORKERS,
+) -> str:
+    """Store the agent's opinion on every watched stock; return a public result.
+
+    ``assess`` gets the stock and the agent's previous report. It runs in other
+    threads, so it must not use ``db``.
+    """
     checked = caution = missing = failed = 0
     last_error: Exception | None = None
-    for symbol in watched_symbols(db):
-        try:
-            opinion = assess(symbol)
-        except Exception as exc:
-            logger.exception("%s 점검 실패: %s", AGENTS[agent][0], symbol)
-            failed, last_error = failed + 1, exc
-            continue
-        if opinion is None:
-            missing += 1
-            continue
-        save(db, agent, symbol, opinion)
-        checked += 1
-        caution += opinion.verdict == "NEGATIVE"
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        running = [
+            (symbol, pool.submit(assess, symbol, latest(db, agent, symbol)))
+            for symbol in watched_symbols(db)
+        ]
+        for symbol, future in running:
+            try:
+                opinion = future.result()
+            except Exception as exc:
+                logger.exception("%s 점검 실패: %s", AGENTS[agent][0], symbol)
+                failed, last_error = failed + 1, exc
+                continue
+            if opinion is None:
+                missing += 1
+                continue
+            save(db, agent, symbol, opinion)
+            checked += 1
+            caution += opinion.verdict == "NEGATIVE"
     if last_error is not None and not checked:
         raise last_error  # e.g. a wrong key or a blocked site: show the run as failed
     parts = [f"{checked}종목 점검"]

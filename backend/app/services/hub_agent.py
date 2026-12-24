@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Literal, TypedDict
@@ -30,7 +31,7 @@ from app.schemas.trading import (
     Signal,
     StrategyConfig,
 )
-from app.services import agent_reports, financial_agent, technical_agent
+from app.services import agent_reports, financial_agent, popular_stocks, technical_agent
 from app.services.agent_activity import AGENTS
 from app.services.agent_interpreter import ADVICE, numbers_in
 from app.services.agent_reports import KRX_SYMBOL, VERDICT_LABEL
@@ -45,6 +46,7 @@ MAX_QUESTIONS = 2
 MAX_ATTEMPTS = 2
 VOTES = 3  # a trade needs this many equal answers in a row
 MAX_EVIDENCE = 3
+WORKERS = 4  # stocks decided at the same time
 MAX_SUMMARY_LENGTH = 300
 MAX_REPLY_LENGTH = 300
 # Do not chase a stock that already jumped this much today (percent).
@@ -410,9 +412,12 @@ class HubAgent:
         held = set(db.scalars(select(Position.symbol).where(
             Position.account_type == ACCOUNT, Position.quantity > 0
         )))
+        popular = {row.symbol for row in popular_stocks.active(db, as_of)}
         symbols_of: dict[int, set[str]] = {}
         for config in db.scalars(select(StrategyConfig).where(StrategyConfig.deleted_at.is_(None))):
-            symbols = symbols_of.setdefault(config.user_id, set(held))
+            symbols = symbols_of.setdefault(config.user_id, {
+                *held, *filter(KRX_SYMBOL.match, agent_reports.analysed_symbols(db, config.user_id)),
+            })
             if config.enabled:
                 symbols.update(symbol.strip().upper() for symbol in config.symbols)
         stopped = set(db.scalars(select(RiskLimit.user_id).where(RiskLimit.kill_switch.is_(True))))
@@ -422,31 +427,57 @@ class HubAgent:
             if user_id in stopped:
                 logger.info("긴급 정지 중이라 허브 판단을 건너뜁니다.")
                 continue
-            for symbol in sorted(symbols):
-                row = db.scalar(select(HubDecision).where(
-                    HubDecision.user_id == user_id, HubDecision.symbol == symbol,
-                    HubDecision.decision_date == as_of,
-                ))
-                decisions.append(row or self._decide_and_store(db, user_id, symbol, as_of))
+            done = {row.symbol: row for row in db.scalars(select(HubDecision).where(
+                HubDecision.user_id == user_id, HubDecision.decision_date == as_of,
+            ))}
+            wanted = sorted(symbols | popular)
+            materials = {
+                symbol: self._gather_or_none(db, user_id, symbol, as_of)
+                for symbol in wanted if symbol not in done
+            }
+            # Only the LLM part runs in other threads; the database stays in this one.
+            with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                outcomes = pool.map(self._decide_safely, materials.values())
+                for (symbol, material), outcome in zip(materials.items(), outcomes):
+                    done[symbol] = self._store(
+                        db, user_id, symbol, as_of, material, outcome,
+                        popular=symbol not in symbols,
+                    )
+            decisions += [done[symbol] for symbol in wanted if symbol in done]
         return decisions
 
-    def _decide_and_store(self, db: Session, user_id: int, symbol: str, as_of: date) -> HubDecision:
-        price = None
+    def _gather_or_none(self, db: Session, user_id: int, symbol: str, as_of: date) -> Material | None:
         try:
             material = self.gather(db, user_id, symbol, as_of)
-            price = material.price
-            outcome = self.decide(material)
         except Exception:
-            logger.exception("허브 판단 실패: %s", symbol)
+            logger.exception("허브 자료 모으기 실패: %s", symbol)
             db.rollback()
-            outcome = Outcome(
-                "HOLD", "판단하는 중에 오류가 나서 아무것도 하지 않기로 했어요.", source="ERROR"
-            )
+            return None
+        # Other threads read these, so the session must let go of them.
+        for report in material.reports.values():
+            db.expunge(report)
+        return material
+
+    def _decide_safely(self, material: Material | None) -> Outcome:
+        try:
+            if material is not None:
+                return self.decide(material)
+        except Exception:
+            logger.exception("허브 판단 실패: %s", material.symbol)
+        return Outcome(
+            "HOLD", "판단하는 중에 오류가 나서 아무것도 하지 않기로 했어요.", source="ERROR"
+        )
+
+    def _store(
+        self, db: Session, user_id: int, symbol: str, as_of: date,
+        material: Material | None, outcome: Outcome, popular: bool,
+    ) -> HubDecision:
         row = HubDecision(
             user_id=user_id, symbol=symbol, decision_date=as_of,
             action=outcome.action, source=outcome.source, confidence=outcome.confidence,
-            summary=outcome.summary, evidence=outcome.evidence, close_price=price,
-            data={"items": outcome.items, "answers": outcome.answers},
+            summary=outcome.summary, evidence=outcome.evidence,
+            close_price=material.price if material is not None else None,
+            data={"items": outcome.items, "answers": outcome.answers, "popular": popular},
             model=self.model, prompt_version=PROMPT_VERSION,
         )
         db.add(row)
@@ -461,10 +492,17 @@ def count_text(decisions: list[HubDecision]) -> str:
     return " · ".join(f"{label} {counts[action]}" for action, label in ACTION_LABEL.items())
 
 
-def to_dict(row: HubDecision) -> dict:
+def is_popular(row: HubDecision) -> bool:
+    """Decided on only because the stock is popular, not one of the user's own."""
+    return bool(row.data.get("popular"))
+
+
+def to_dict(row: HubDecision, name: str | None = None) -> dict:
     return {
         "id": row.id,
         "symbol": row.symbol,
+        "name": name,
+        "popular": is_popular(row),
         "decision_date": row.decision_date,
         "action": row.action,
         "action_label": ACTION_LABEL[row.action],

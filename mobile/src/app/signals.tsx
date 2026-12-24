@@ -3,12 +3,12 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AgentOpinions } from '@/components/agent-opinions';
-import { HubDecisions } from '@/components/hub-decisions';
+import { HubDecisions, PopularStocks } from '@/components/hub-decisions';
 import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Card, ErrorText, SideBadge, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { api, type HubDecision, type Signal } from '@/lib/api';
+import { api, type HubDecision, type PopularStock, type Signal } from '@/lib/api';
 import { useToken } from '@/lib/auth';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -24,6 +24,7 @@ export default function SignalsScreen() {
   const token = useToken();
   const [signals, setSignals] = useState<Signal[]>([]);
   const [decisions, setDecisions] = useState<HubDecision[]>([]);
+  const [popular, setPopular] = useState<PopularStock[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,13 +32,15 @@ export default function SignalsScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [nextSignals, nextDecisions] = await Promise.all([
+      const [nextSignals, nextDecisions, nextPopular] = await Promise.all([
         api.signals(token),
         // Older servers have no hub yet.
         api.hubDecisions(token).catch(() => []),
+        api.popularStocks(token).catch(() => []),
       ]);
       setSignals(nextSignals);
       setDecisions(nextDecisions);
+      setPopular(nextPopular);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -58,6 +61,7 @@ export default function SignalsScreen() {
       </ThemedText>
       <ErrorText message={error} />
       <HubDecisions decisions={decisions} />
+      <PopularStocks stocks={popular} />
       {!loading && signals.length === 0 && !error && (
         <ThemedText themeColor="textSecondary">아직 받은 신호가 없습니다.</ThemedText>
       )}

@@ -51,7 +51,7 @@ from app.schemas.trading import (
     Signal,
     StrategyConfig,
 )
-from app.services import audit, risk_manager
+from app.services import audit, hub_agent, risk_manager
 from app.services.notification_service import NotificationService
 
 ACCOUNT = "PAPER"
@@ -310,6 +310,8 @@ class OrderService:
         created: list[Order] = []
         balance: Balance | None = None
         balance_read = False
+        # Popular stocks can bring many buys at once; do not send a push for each.
+        popular_alerts = settings.HUB_MAX_BUYS_PER_DAY
         # Sells first, then the buys the hub is most sure of.
         for decision in sorted(actions, key=lambda d: (d.action != "SELL", -d.confidence, d.id)):
             risk = risk_for(db, decision.user_id)
@@ -337,7 +339,8 @@ class OrderService:
             db.commit()
             if order is not None and order.status == "PROPOSED":
                 self.notifications.send_order_proposal(db, order, "허브 판단")
-            else:
+            elif not hub_agent.is_popular(decision) or popular_alerts > 0:
+                popular_alerts -= hub_agent.is_popular(decision)
                 self.notifications.send_hub_decision(db, decision)
         return created
 

@@ -14,19 +14,23 @@ from app.core.security import get_current_user
 from app.schemas.trading import AccountSnapshot, Fill, Order, Position
 from app.schemas.user import User
 from app.services import agent_reports, order_service
+from app.services.stock_names import stock_names
 
 router = APIRouter(prefix="/api/v1", tags=["Orders"])
 
 OPEN = ("PROPOSED", "APPROVED", "SUBMITTING", "SUBMITTED", "UNKNOWN")
 
 
-def order_dict(order: Order, opinions: list[dict] | None = None) -> dict:
+def order_dict(
+    order: Order, opinions: list[dict] | None = None, name: str | None = None
+) -> dict:
     return {
         "id": order.id,
         "signal_id": order.signal_id,
         "hub_decision_id": order.hub_decision_id,
         "account_type": order.account_type,
         "symbol": order.symbol,
+        "name": name,
         "side": order.side,
         "order_type": order.order_type,
         "quantity": order.quantity,
@@ -68,7 +72,10 @@ def list_orders(
         query = query.where(Order.status.in_(OPEN))
     orders = db.scalars(query).all()
     opinions = agent_reports.opinions_at(db, [(o.symbol, o.created_at) for o in orders])
-    return [order_dict(order, found) for order, found in zip(orders, opinions)]
+    names = stock_names(db, (o.symbol for o in orders))
+    return [
+        order_dict(order, found, names.get(order.symbol)) for order, found in zip(orders, opinions)
+    ]
 
 
 @router.get("/orders/{order_id}")

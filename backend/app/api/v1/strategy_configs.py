@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.container import container
 from app.core.database import get_db
 from app.core.error_code import ErrorCode
 from app.core.exceptions import ProjectException
@@ -11,10 +12,24 @@ from app.schemas.database import utc_now
 from app.schemas.trading import StrategyConfig
 from app.schemas.user import User
 from app.services import audit
+from app.services.stock_query_service import StockQueryService
 from app.technical_analysis import get_strategy
 from app.technical_analysis.strategies import StrategyParameterError
 
 router = APIRouter(prefix="/api/v1/strategy-configs", tags=["Strategy Configs"])
+
+
+def get_stock_query_service() -> StockQueryService:
+    return container.stock_query_service
+
+
+def _check_symbols(stocks: StockQueryService, symbols: list[str]) -> None:
+    unknown = stocks.without_prices(symbols)
+    if unknown:
+        raise ProjectException(
+            ErrorCode.STRATEGY400_1,
+            f"시세를 찾을 수 없는 종목 코드예요: {', '.join(unknown)}. 코드를 다시 확인해 주세요.",
+        )
 
 
 def _to_dict(config: StrategyConfig) -> dict:
@@ -58,12 +73,15 @@ def create_config(
     request: StrategyConfigCreateRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    stocks: StockQueryService = Depends(get_stock_query_service),
 ):
+    parameters = _resolve(request.strategy.value, request.parameters)
+    _check_symbols(stocks, request.symbols)
     config = StrategyConfig(
         user_id=user.id,
         name=request.name,
         strategy=request.strategy.value,
-        parameters=_resolve(request.strategy.value, request.parameters),
+        parameters=parameters,
         symbols=request.symbols,
         enabled=request.enabled,
     )
@@ -80,11 +98,14 @@ def update_config(
     request: StrategyConfigUpdateRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    stocks: StockQueryService = Depends(get_stock_query_service),
 ):
     config = _get_owned(db, user, config_id)
     changes = request.model_dump(exclude_none=True)
     if "parameters" in changes:
         changes["parameters"] = _resolve(config.strategy, changes["parameters"])
+    # Only new codes, so that a stock without prices can still be kept or removed.
+    _check_symbols(stocks, [s for s in changes.get("symbols", []) if s not in config.symbols])
     for field, value in changes.items():
         setattr(config, field, value)
     audit.record(db, f"user:{user.id}", "strategy_updated", str(config.id), **changes)

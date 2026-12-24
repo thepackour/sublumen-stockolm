@@ -12,7 +12,8 @@ from app.ai.tools.news_tools import NewsTool
 from app.clients.dart_client import DartClient
 from app.clients.expo_push_client import ExpoPushClient
 from app.clients.jongto_client import JongtoClient
-from app.clients.kis_client import KisClient, StoredToken
+from app.clients.kis_client import KisClient, KisRankingClient, StoredToken
+from app.clients.krx_client import KrxClient
 from app.clients.fdr_client import FdrClient
 from app.services.stock_search_service import StockSearchService
 from app.clients.openai_embedding import EmbeddingClient
@@ -36,6 +37,7 @@ from app.services.stock_query_service import StockQueryService
 from app.services.backtest_service import BacktestService
 from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
+from app.services.popular_stocks import PopularStockService
 from app.services.reconciliation_service import ReconciliationService
 from app.services.weekly_report_service import WeeklyReportService
 from app.services.sentiment_agent import SentimentAgent
@@ -78,17 +80,17 @@ def build_hub_llm(model: str):
     return ChatGoogleGenerativeAI(google_api_key=settings.GEMINI_API_KEY, **common)
 
 
-def _token_key() -> str:
+def _token_key(env: str, app_key: str) -> str:
     """A token belongs to one app key: changing kis.env must not reuse the old one."""
-    digest = hashlib.sha256(f"{settings.KIS_ENV}:{settings.KIS_APP_KEY}".encode()).hexdigest()
+    digest = hashlib.sha256(f"{env}:{app_key}".encode()).hexdigest()
     return digest[:10]  # broker_tokens.env is VARCHAR(10)
 
 
-def _load_kis_token() -> StoredToken | None:
+def _load_kis_token(key: str) -> StoredToken | None:
     from app.schemas.trading import BrokerToken
 
     with SessionLocal() as db:
-        row = db.get(BrokerToken, _token_key())
+        row = db.get(BrokerToken, key)
         if row is None:
             return None
         expires_at = row.expires_at
@@ -97,14 +99,38 @@ def _load_kis_token() -> StoredToken | None:
         return StoredToken(row.access_token, expires_at)
 
 
-def _save_kis_token(token: StoredToken) -> None:
+def _save_kis_token(key: str, token: StoredToken) -> None:
     from app.schemas.trading import BrokerToken
 
     with SessionLocal() as db:
         db.merge(BrokerToken(
-            env=_token_key(), access_token=token.access_token, expires_at=token.expires_at
+            env=key, access_token=token.access_token, expires_at=token.expires_at
         ))
         db.commit()
+
+
+def _kis_options(env: str, app_key: str) -> dict:
+    key = _token_key(env, app_key)
+    return dict(
+        load_token=lambda: _load_kis_token(key),
+        save_token=lambda token: _save_kis_token(key, token),
+        min_interval=settings.KIS_MIN_INTERVAL_SECONDS,
+    )
+
+
+def build_kis_ranking_client() -> KisRankingClient | None:
+    """For rankings only: the live key if there is one, else the paper key."""
+    if settings.KIS_RANKING_APP_KEY:
+        return KisRankingClient(
+            settings.KIS_RANKING_APP_KEY, settings.KIS_RANKING_APP_SECRET, settings.KIS_LIVE_URL,
+            **_kis_options("live", settings.KIS_RANKING_APP_KEY),
+        )
+    if settings.KIS_APP_KEY:
+        return KisRankingClient(
+            settings.KIS_APP_KEY, settings.KIS_APP_SECRET, settings.KIS_PAPER_URL,
+            **_kis_options(settings.KIS_ENV, settings.KIS_APP_KEY),
+        )
+    return None
 
 
 def build_kis_client() -> KisClient | None:
@@ -118,9 +144,7 @@ def build_kis_client() -> KisClient | None:
         settings.KIS_APP_SECRET,
         settings.KIS_ACCOUNT_NO,
         settings.KIS_PAPER_URL,
-        load_token=_load_kis_token,
-        save_token=_save_kis_token,
-        min_interval=settings.KIS_MIN_INTERVAL_SECONDS,
+        **_kis_options(settings.KIS_ENV, settings.KIS_APP_KEY),
     )
 
 
@@ -186,6 +210,7 @@ class Container:
         self.news_agent = NewsAgent(
             self.news_repository, self.financial_statement_service, _agent_llm
         )
+        self.popular_stock_service = PopularStockService(KrxClient(), build_kis_ranking_client)
         self.hub_agent = HubAgent(lambda: build_hub_llm(settings.HUB_MODEL))
         self.news_query_service = NewsQueryService(
             self.news_repository,

@@ -1,4 +1,6 @@
 from datetime import datetime, time, timezone
+from threading import Lock
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.base import BaseScheduler
@@ -24,9 +26,38 @@ from app.services.order_service import IN_FLIGHT
 from app.services.signal_service import market_today
 
 
+# Held while an agent works, so that the next step can wait for it.
+_busy = {agent: Lock() for agent in ("news", "financial", "sentiment", "technical")}
+HUB_WAIT_SECONDS = 20 * 60
+
+
+def _wait_for_opinions():
+    """The more stocks, the longer the agents take; the hub needs them finished."""
+    deadline = monotonic() + HUB_WAIT_SECONDS
+    for agent, lock in _busy.items():
+        if lock.acquire(timeout=max(0, deadline - monotonic())):
+            lock.release()
+        else:
+            logger.warning("%s 의견이 끝나지 않아 기다리지 않고 판단합니다.", agent)
+
+
+def popular_job():
+    """Pick today's popular stocks and collect their news before it is judged."""
+    today = market_today()
+    if not is_trading_day(today):
+        return
+    with _busy["news"], track(SessionLocal, "news") as run:
+        with SessionLocal() as db:
+            picks = container.popular_stock_service.run(db, today)
+        news = container.news_collect_service.collect_news_for_symbols(
+            [pick.symbol for pick in picks]
+        )
+        run.detail = f"인기 종목 {len(picks)}개 · 새 기사 {news['news_count']}건"
+
+
 def news_job():
     """Judge recent news of the watched stocks, for the hub."""
-    with track(SessionLocal, "news") as run:
+    with _busy["news"], track(SessionLocal, "news") as run:
         with SessionLocal() as db:
             run.detail = container.news_agent.run(db)
 
@@ -36,14 +67,14 @@ def financial_job():
 
     A failure here never holds up the signals; the hub is told what is missing.
     """
-    with track(SessionLocal, "financial") as run:
+    with _busy["financial"], track(SessionLocal, "financial") as run:
         with SessionLocal() as db:
             run.detail = container.financial_agent.run(db)
 
 
 def sentiment_job():
     """Mood of community posts about the watched stocks, for the hub."""
-    with track(SessionLocal, "sentiment") as run:
+    with _busy["sentiment"], track(SessionLocal, "sentiment") as run:
         with SessionLocal() as db:
             run.detail = container.sentiment_agent.run(db)
 
@@ -51,7 +82,7 @@ def sentiment_job():
 def technical_job():
     """Chart check of the watched stocks, for the hub. The strategies' signals are
     computed separately in ``daily_signal_job``."""
-    with track(SessionLocal, "technical") as run:
+    with _busy["technical"], track(SessionLocal, "technical") as run:
         with SessionLocal() as db:
             run.detail = container.technical_agent.run(db)
 
@@ -63,6 +94,7 @@ def _hub_decisions(signals: list) -> list | None:
     today = market_today()
     if not is_trading_day(today):
         return []
+    _wait_for_opinions()
     with SessionLocal() as db:
         decisions = container.hub_agent.run(db, today)
         read = {(decision.user_id, decision.symbol) for decision in decisions}
@@ -185,6 +217,18 @@ def register_jobs(scheduler: BaseScheduler):
         hour=settings.SIGNAL_JOB_HOUR,
         minute=settings.SIGNAL_JOB_MINUTE,
         id="daily_signals",
+        replace_existing=True,
+        misfire_grace_time=60 * 60,
+        coalesce=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        popular_job,
+        "cron",
+        day_of_week="mon-fri",
+        hour=settings.POPULAR_JOB_HOUR,
+        minute=settings.POPULAR_JOB_MINUTE,
+        id="popular",
         replace_existing=True,
         misfire_grace_time=60 * 60,
         coalesce=True,

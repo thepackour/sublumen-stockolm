@@ -117,4 +117,7 @@ class SentimentAgent:
 
     def run(self, db: Session) -> str:
         """Check every watched stock and return a short public result."""
-        return agent_reports.run_watched(db, AGENT, self.assess)
+        # One at a time: the community site gets no parallel requests.
+        return agent_reports.run_watched(
+            db, AGENT, lambda symbol, _: self.assess(symbol), workers=1
+        )

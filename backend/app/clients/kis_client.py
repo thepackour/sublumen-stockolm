@@ -1,7 +1,8 @@
-"""한국투자증권 (KIS) Open API client for the domestic stock paper account.
+"""한국투자증권 (KIS) Open API clients. Only the worker process creates them.
 
-Only the worker process creates this client. Stage 2 refuses anything but
-the paper (모의투자) server, so a wrong setting can never touch real money.
+``KisClient`` trades on the paper account. Stage 2 refuses anything but the
+paper (모의투자) server, so a wrong setting can never touch real money.
+``KisRankingClient`` may use a live key, so it knows no account and no orders.
 
 Reference: github.com/koreainvestment/open-trading-api (examples_llm).
 """
@@ -24,6 +25,7 @@ TR_SELL = "VTTC0011U"
 TR_BALANCE = "VTTC8434R"
 TR_DAILY_FILLS = "VTTC0081R"  # orders and fills within the last 3 months
 TR_PRICE = "FHKST01010100"
+TR_TOP_VIEWED = "HHMCM000100C0"
 
 # Responses that mean the token is no longer accepted: issue a new one once.
 _TOKEN_ERRORS = {"EGW00121", "EGW00123"}
@@ -106,13 +108,13 @@ def _num(value) -> float:
         return 0.0
 
 
-class KisClient:
+class _KisSession:
+    """Token, pacing and error handling shared by the clients."""
 
     def __init__(
         self,
         app_key: str,
         app_secret: str,
-        account_no: str,
         base_url: str,
         load_token: Callable[[], StoredToken | None] = lambda: None,
         save_token: Callable[[StoredToken], None] = lambda token: None,
@@ -122,12 +124,8 @@ class KisClient:
     ):
         if not app_key or not app_secret:
             raise ValueError("KIS_APP_KEY와 KIS_APP_SECRET을 설정해 주세요.")
-        if "openapivts" not in base_url:
-            # Stage 2 runs on the paper account only (decided 2026-12-19).
-            raise ValueError("2단계에서는 모의투자 서버(openapivts)만 사용할 수 있습니다.")
         self.app_key = app_key
         self.app_secret = app_secret
-        self.cano, self.product_code = parse_account(account_no)
         self.base_url = base_url.rstrip("/")
         self.http = http_client or httpx.Client(timeout=10)
         self._load_token = load_token
@@ -214,7 +212,27 @@ class KisClient:
                 return body
         raise KisError("여러 번 다시 시도했지만 거절되었습니다.", code)
 
-    # ---- API ------------------------------------------------------------------
+
+class KisRankingClient(_KisSession):
+    """Market rankings only."""
+
+    def top_viewed(self) -> list[str]:
+        """Codes of the 20 stocks looked up most in the broker's program, in order."""
+        body = self._call(
+            "GET", "/uapi/domestic-stock/v1/ranking/hts-top-view", TR_TOP_VIEWED, {}
+        )
+        codes = (str(row.get("mksc_shrn_iscd") or "").strip() for row in body.get("output1") or [])
+        return [code for code in codes if code]
+
+
+class KisClient(_KisSession):
+
+    def __init__(self, app_key: str, app_secret: str, account_no: str, base_url: str, **options):
+        if "openapivts" not in base_url:
+            # Stage 2 runs on the paper account only (decided 2026-12-19).
+            raise ValueError("2단계에서는 모의투자 서버(openapivts)만 사용할 수 있습니다.")
+        super().__init__(app_key, app_secret, base_url, **options)
+        self.cano, self.product_code = parse_account(account_no)
 
     def balance(self) -> Balance:
         body = self._call("GET", "/uapi/domestic-stock/v1/trading/inquire-balance", TR_BALANCE, {

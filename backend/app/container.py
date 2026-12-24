@@ -25,6 +25,7 @@ from app.repositories.news_keyword_repository import NewsKeywordRepository
 from app.repositories.corp_info_repository import CorpInfoRepository
 from app.repositories.postgres_news_embedding_repository import NewsEmbeddingRepository
 from app.repositories.postgres_news_repository import NewsRepository
+from app.services.explainer_agent import ExplainerAgent
 from app.services.exchange_rate_service import ExchangeRateService
 from app.services.financial_agent import FinancialAgent
 from app.services.financial_statement_service import FinancialStatementService
@@ -54,14 +55,14 @@ def _analysis_llm():
     return llm
 
 
-def _agent_llm():
+def _agent_llm(timeout: int = 60, max_retries: int = 2):
     # Temperature 0: the same texts should get the same answer.
     from langchain_google_genai import ChatGoogleGenerativeAI
     return ChatGoogleGenerativeAI(
         model=settings.GEMINI_MODEL,
         temperature=0,
-        timeout=60,
-        max_retries=2,
+        timeout=timeout,
+        max_retries=max_retries,
         google_api_key=settings.GEMINI_API_KEY,
     )
 
@@ -193,6 +194,7 @@ class Container:
         self.order_service = OrderService(
             build_kis_client, self.notification_service,
             buy_danger=lambda symbol: self.news_agent.buy_danger(symbol),
+            explain=lambda decision, name: self.explainer_agent.push_text(decision, name),
         )
         self.reconciliation_service = ReconciliationService(
             self.order_service, self.notification_service
@@ -212,6 +214,10 @@ class Container:
         )
         self.popular_stock_service = PopularStockService(KrxClient(), build_kis_ranking_client)
         self.hub_agent = HubAgent(lambda: build_hub_llm(settings.HUB_MODEL))
+        # A push waits 10 seconds at most, then goes out with the hub's own words.
+        self.explainer_agent = ExplainerAgent(
+            _agent_llm, lambda: _agent_llm(timeout=10, max_retries=1)
+        )
         self.news_query_service = NewsQueryService(
             self.news_repository,
             self.news_embedding_repository,

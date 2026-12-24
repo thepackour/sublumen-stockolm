@@ -8,7 +8,7 @@ import { Screen } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Card, ErrorText, SideBadge, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { api, type HubDecision, type PopularStock, type Signal } from '@/lib/api';
+import { api, type HubDecision, type HubSummary, type PopularStock, type Signal } from '@/lib/api';
 import { useToken } from '@/lib/auth';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -24,6 +24,7 @@ export default function SignalsScreen() {
   const token = useToken();
   const [signals, setSignals] = useState<Signal[]>([]);
   const [decisions, setDecisions] = useState<HubDecision[]>([]);
+  const [summary, setSummary] = useState<HubSummary | null>(null);
   const [popular, setPopular] = useState<PopularStock[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,15 +33,17 @@ export default function SignalsScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [nextSignals, nextDecisions, nextPopular] = await Promise.all([
+      const [nextSignals, nextDecisions, nextPopular, nextSummary] = await Promise.all([
         api.signals(token),
         // Older servers have no hub yet.
         api.hubDecisions(token).catch(() => []),
         api.popularStocks(token).catch(() => []),
+        api.hubSummary(token).catch(() => null),
       ]);
       setSignals(nextSignals);
       setDecisions(nextDecisions);
       setPopular(nextPopular);
+      setSummary(nextSummary);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -60,7 +63,7 @@ export default function SignalsScreen() {
         전략 신호는 허브가 참고하는 자료 중 하나입니다. 허브가 매수나 매도로 정하면 주문 탭에 승인 요청이 올라옵니다.
       </ThemedText>
       <ErrorText message={error} />
-      <HubDecisions decisions={decisions} />
+      <HubDecisions decisions={decisions} summary={summary} />
       <PopularStocks stocks={popular} />
       {!loading && signals.length === 0 && !error && (
         <ThemedText themeColor="textSecondary">아직 받은 신호가 없습니다.</ThemedText>

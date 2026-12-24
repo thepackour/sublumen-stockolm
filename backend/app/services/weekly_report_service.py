@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.logger import logger
 from app.schemas.trading import (
     AccountDaily,
     Fill,
@@ -19,6 +20,7 @@ from app.schemas.trading import (
 from app.services import risk_manager
 from app.services.notification_service import NotificationService
 from app.services.order_service import ACCOUNT, aware, market_tz
+from app.services.scorecard import Scorecard
 
 
 def last_completed_week(today: date) -> tuple[date, date]:
@@ -55,21 +57,30 @@ def realized_profit(fills: list[tuple[Fill, Order]], start: datetime) -> tuple[f
 
 class WeeklyReportService:
 
-    def __init__(self, notifications: NotificationService):
+    def __init__(self, notifications: NotificationService, scorecard: Scorecard | None = None):
         self.notifications = notifications
+        self.scorecard = scorecard
 
     def run(self, db: Session, today: date) -> list[WeeklyReport]:
         """Create and push the last week's report once per user."""
         start, end = last_completed_week(today)
         created = []
         for risk in db.scalars(select(RiskLimit)).all():
-            if db.scalar(select(WeeklyReport.id).where(
+            existing = db.scalar(select(WeeklyReport).where(
                 WeeklyReport.user_id == risk.user_id, WeeklyReport.week_start == start
-            )) is not None:
+            ))
+            if existing is not None:
+                # Prices could not be read on the first try.
+                if "scorecard" not in existing.data and (
+                    scores := self._scores(db, risk.user_id, end)
+                ):
+                    existing.data = {**existing.data, **scores}
+                    db.commit()
                 continue
             data = self.build(db, risk.user_id, start, end)
             if risk.automation_mode not in risk_manager.ORDER_MODES and not data["orders"]:
                 continue  # signal alerts only: nothing was traded
+            data |= self._scores(db, risk.user_id, end)
             report = WeeklyReport(
                 user_id=risk.user_id, week_start=start, week_end=end, data=data
             )
@@ -81,6 +92,17 @@ class WeeklyReportService:
                 self.summary(data), {"type": "weekly_report", "report_id": report.id},
             )
         return created
+
+    def _scores(self, db: Session, user_id: int, end: date) -> dict:
+        """The scorecard, or {} when it failed: the report goes out without it."""
+        if self.scorecard is None:
+            return {}
+        try:
+            return {"scorecard": self.scorecard.build(db, user_id, end)}
+        except Exception:
+            logger.exception("성적표를 만들지 못했습니다.")
+            db.rollback()
+            return {}
 
     def build(self, db: Session, user_id: int, start: date, end: date) -> dict:
         begin, finish = _utc(start), _utc(end + timedelta(days=1))

@@ -477,7 +477,11 @@ class HubAgent:
             action=outcome.action, source=outcome.source, confidence=outcome.confidence,
             summary=outcome.summary, evidence=outcome.evidence,
             close_price=material.price if material is not None else None,
-            data={"items": outcome.items, "answers": outcome.answers, "popular": popular},
+            data={
+                "items": outcome.items, "answers": outcome.answers, "popular": popular,
+                # The scorecard judges a 유지 on a held stock the other way round.
+                "held": material is not None and "SELL" in material.allowed,
+            },
             model=self.model, prompt_version=PROMPT_VERSION,
         )
         db.add(row)

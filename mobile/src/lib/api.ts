@@ -225,6 +225,20 @@ export type WeeklyReport = {
   account: { total_value: number; change: number | null; change_rate: number | null } | null;
   checks_ok: number;
   checks_mismatch: number;
+  /** Missing in older reports and when prices could not be read; null before the first decision. */
+  scorecard?: Scorecard | null;
+};
+
+type Score = { right: number; total: number; enough: boolean };
+type VirtualAccount = { return_rate: number; buys: number; holding: number };
+
+export type Scorecard = {
+  since: string;
+  as_of: string;
+  agents: ({ agent: string; label: string; days: number } & Score)[];
+  hub: { days: number; trades: Score; holds: { missed: number; total: number } };
+  virtual: { hub: VirtualAccount; technical: VirtualAccount; kospi: number };
+  without_price: number;
 };
 
 export type RiskCheck = { name: string; passed: boolean; detail: string };

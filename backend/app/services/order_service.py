@@ -13,7 +13,9 @@ Flow (no LLM in this file):
 
 Stage 3 (PAPER_AUTO) skips step 2: a proposal that passes the risk manager is
 approved at once (``is_auto``), and can be cancelled in the app until it is
-sent. Automatic orders also need that day's holdings check
+sent. A holding that closed too far below its buy price is sold whatever the
+hub thinks (``stop_losses``); that sell skips step 2 too if the user chose so.
+Automatic orders also need that day's holdings check
 (``reconciliation_service``) to have passed. Orders of the hub always wait for
 the user, in PAPER_AUTO too, until its record has been reviewed.
 """
@@ -173,9 +175,11 @@ class OrderService:
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         buy_danger: Callable[[str], str | None] | None = None,
         explain: Callable[[HubDecision, str], str] | None = None,
+        market_block: Callable[[date], str | None] | None = None,
     ):
         """``buy_danger(symbol)``: reason not to buy, asked just before a hub order.
-        ``explain(decision, stock name)``: the reason to put in a push."""
+        ``explain(decision, stock name)``: the reason to put in a push.
+        ``market_block(day)``: reason to buy nothing that day (market filter)."""
         self._broker_factory = broker_factory
         self._broker: KisClient | None = None
         self._config_error: str | None = None
@@ -183,6 +187,7 @@ class OrderService:
         self._clock = clock
         self._buy_danger = buy_danger
         self._explain = explain
+        self._market_block = market_block
         self._closed_day: date | None = None  # broker said: not a business day
 
     def today(self) -> date:
@@ -273,6 +278,12 @@ class OrderService:
             if risk.automation_mode not in risk_manager.ORDER_MODES:
                 self.notifications.send_signal(db, config.user_id, signal, config.name)
                 continue
+            if signal.side == "BUY" and risk.market_filter and self._market_block:
+                if blocked := self._market_block(signal.signal_date):
+                    self.notifications.send_signal(
+                        db, config.user_id, signal, config.name, note=f"{blocked}.",
+                    )
+                    continue
             if not balance_read:
                 balance = self.sync_account(db)
                 balance_read = True
@@ -301,6 +312,54 @@ class OrderService:
                     db, config.user_id, signal, config.name,
                     note=f"리스크 관리에서 주문을 막았습니다: {order.veto_reason}",
                 )
+        return created
+
+    def stop_losses(self, db: Session, day: date) -> list[Order]:
+        """After the close, propose to sell every holding that fell too far.
+
+        Runs before the hub's orders, so that a stop-loss takes precedence.
+        """
+        # The account belongs to the first user who trades with it.
+        risk = db.scalar(
+            select(RiskLimit)
+            .where(
+                RiskLimit.automation_mode.in_(risk_manager.ORDER_MODES),
+                RiskLimit.kill_switch.is_(False),
+            )
+            .order_by(RiskLimit.id).limit(1)
+        )
+        rate = risk_manager.Limits.from_risk(risk).stop_loss_rate if risk else 0
+        if not rate:
+            return []
+        self.expire_stale(db)
+        balance = self.sync_account(db)
+        if balance is None:
+            raise RuntimeError("잔고를 읽지 못해 손절을 확인하지 못했습니다.")
+        created = []
+        for holding in balance.holdings:
+            if holding.quantity < 1 or holding.average_price <= 0 or holding.current_price <= 0:
+                continue
+            fall = 1 - holding.current_price / holding.average_price
+            if fall < rate - 1e-9:
+                continue
+            if db.scalar(select(Order.id).where(
+                Order.account_type == ACCOUNT, Order.symbol == holding.symbol,
+                Order.status.in_(OPEN_STATUSES + IN_FLIGHT),
+            )) is not None:
+                continue
+            # While the holdings do not match, only the user can decide.
+            is_auto = risk_manager.auto_allowed(risk, True) and risk.auto_halted_at is None
+            why = f"산 가격보다 {fall * 100:.1f}% 떨어져 손절 기준({rate * 100:g}%)에 닿았어요."
+            order = self._propose(
+                db, key=f"stop:{day.isoformat()}:{holding.symbol}", risk=risk,
+                account=account_from_balance(balance), symbol=holding.symbol, side="SELL",
+                price=holding.current_price, reason=why, day=day, is_auto=is_auto,
+            )
+            if order is None:
+                continue
+            created.append(order)
+            if order.status in OPEN_STATUSES:
+                self.notifications.send_order_proposal(db, order, "손절", why=why)
         return created
 
     def handle_hub_decisions(self, db: Session, decisions: list[HubDecision]) -> list[Order]:
@@ -401,12 +460,14 @@ class OrderService:
     ) -> Order | None:
         if db.scalar(select(Order.id).where(Order.idempotency_key == key)) is not None:
             return None
+        is_stop_loss = key.startswith("stop:")
         limits = risk_manager.Limits.from_risk(risk)
         quantity = risk_manager.size_order(side, symbol, price, limits, account)
         decision = risk_manager.evaluate(
             side, symbol, quantity, price, limits, account,
             risk.kill_switch, risk.automation_mode,
             is_auto=is_auto, auto_halted=risk.auto_halted_at is not None,
+            is_stop_loss=is_stop_loss, stop_loss_auto=risk.stop_loss_auto,
         )
         if not decision.approved:
             status = "VETOED"
@@ -516,6 +577,7 @@ class OrderService:
                 risk_manager.Limits.from_risk(risk), account,
                 risk.kill_switch, risk.automation_mode,
                 is_auto=order.is_auto, auto_halted=risk.auto_halted_at is not None,
+                is_stop_loss=order.is_stop_loss, stop_loss_auto=risk.stop_loss_auto,
             )
             order.risk_checks = decision.as_list()
             if not decision.approved:
@@ -551,7 +613,7 @@ class OrderService:
     def _auto_ready(self, db: Session, order: Order) -> bool:
         """Automatic orders wait for today's holdings check, and while halted."""
         risk = risk_for(db, order.user_id)
-        if risk.automation_mode != PAPER_AUTO or risk.kill_switch:
+        if not risk_manager.auto_allowed(risk, order.is_stop_loss) or risk.kill_switch:
             return True  # let the risk manager veto it now, with the reason
         if risk.auto_halted_at is not None:
             return False

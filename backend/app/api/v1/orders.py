@@ -38,6 +38,7 @@ def order_dict(
         "estimated_amount": round(order.quantity * (order.estimated_price or 0)),
         "status": order.status,
         "is_auto": bool(order.is_auto),
+        "is_stop_loss": order.is_stop_loss,
         "reason": order.reason,
         "veto_reason": order.veto_reason,
         "risk_checks": order.risk_checks or [],

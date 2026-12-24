@@ -149,7 +149,8 @@ def test_virtual_accounts(db, monkeypatch):
     # A tenth of the money, bought at the open of day 1 and sold at that of day 11.
     assert virtual["hub"]["return_rate"] == pytest.approx((1.02 ** 10 - 1) * 10, abs=0.05)
     assert virtual["hub"]["buys"] == 1 and virtual["hub"]["holding"] == 0
-    assert virtual["technical"]["return_rate"] < 0 and virtual["technical"]["holding"] == 1
+    assert -2 < virtual["technical"]["return_rate"] < -1  # sold by the stop-loss
+    assert virtual["technical"]["holding"] == 0
     assert virtual["kospi"] == pytest.approx((1.005 ** 20 - 1) * 100, abs=0.01)
 
 

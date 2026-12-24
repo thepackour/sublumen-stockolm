@@ -40,6 +40,7 @@ from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 from app.services.popular_stocks import PopularStockService
 from app.services.reconciliation_service import ReconciliationService
+from app.services.market_filter import MarketFilter
 from app.services.scorecard import Scorecard
 from app.services.weekly_report_service import WeeklyReportService
 from app.services.sentiment_agent import SentimentAgent
@@ -191,11 +192,13 @@ class Container:
             self.technical_analysis_service,
             self.notification_service,
         )
+        self.market_filter = MarketFilter(self.fdr_client.get_stock_price)
         # Broker access is built lazily and only ever used by the worker.
         self.order_service = OrderService(
             build_kis_client, self.notification_service,
             buy_danger=lambda symbol: self.news_agent.buy_danger(symbol),
             explain=lambda decision, name: self.explainer_agent.push_text(decision, name),
+            market_block=self.market_filter.buy_block,
         )
         self.reconciliation_service = ReconciliationService(
             self.order_service, self.notification_service
@@ -217,7 +220,9 @@ class Container:
             self.news_repository, self.financial_statement_service, _agent_llm
         )
         self.popular_stock_service = PopularStockService(KrxClient(), build_kis_ranking_client)
-        self.hub_agent = HubAgent(lambda: build_hub_llm(settings.HUB_MODEL))
+        self.hub_agent = HubAgent(
+            lambda: build_hub_llm(settings.HUB_MODEL), market_block=self.market_filter.buy_block
+        )
         # A push waits 10 seconds at most, then goes out with the hub's own words.
         self.explainer_agent = ExplainerAgent(
             _agent_llm, lambda: _agent_llm(timeout=10, max_retries=1)

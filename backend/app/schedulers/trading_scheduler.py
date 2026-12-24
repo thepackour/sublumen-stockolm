@@ -107,7 +107,22 @@ def _hub_decisions(signals: list) -> list | None:
     return decisions
 
 
+def _stop_losses() -> list:
+    """Sells of holdings that fell too far; a failure must not hold up the rest."""
+    today = market_today()
+    if not settings.KIS_APP_KEY or not is_trading_day(today):
+        return []
+    try:
+        with SessionLocal() as db:
+            return container.order_service.stop_losses(db, today)
+    except Exception:
+        logger.exception("손절 확인 실패")
+        return []
+
+
 def daily_signal_job():
+    # First, so that a slow or failing hub can never hold up a stop-loss.
+    stops = _stop_losses()
     with track(SessionLocal, "hub") as hub:
         with track(SessionLocal, "technical") as technical:
             with SessionLocal() as db:
@@ -128,6 +143,7 @@ def daily_signal_job():
                     orders = container.order_service.handle_hub_decisions(
                         db, [db.merge(decision) for decision in decisions]
                     )
+            orders = [*stops, *orders]
             proposed = sum(1 for o in orders if o.status in ("PROPOSED", "APPROVED"))
             vetoed = sum(1 for o in orders if o.status == "VETOED")
             if paused:

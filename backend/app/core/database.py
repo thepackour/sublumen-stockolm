@@ -114,5 +114,8 @@ def init_db():
         for column in (
             "auto_halted_at TIMESTAMP WITH TIME ZONE",
             "auto_halt_reason TEXT",
+            "stop_loss_rate DOUBLE PRECISION",
+            "stop_loss_auto BOOLEAN NOT NULL DEFAULT false",
+            "market_filter BOOLEAN NOT NULL DEFAULT false",
         ):
             connection.execute(text(f"ALTER TABLE risk_limits ADD COLUMN IF NOT EXISTS {column}"))

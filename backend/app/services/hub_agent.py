@@ -211,7 +211,12 @@ def _report_items(name: str, report: AgentReport | None) -> list[dict]:
 
 class HubAgent:
 
-    def __init__(self, llm_factory: Callable[[], object], model: str | None = None):
+    def __init__(
+        self, llm_factory: Callable[[], object], model: str | None = None,
+        market_block: Callable[[date], str | None] | None = None,
+    ):
+        """``market_block(day)``: reason to buy nothing that day (market filter)."""
+        self.market_block = market_block
         self.llm_factory = llm_factory
         self.model = model or settings.HUB_MODEL
 
@@ -219,6 +224,7 @@ class HubAgent:
 
     def gather(
         self, db: Session, user_id: int, symbol: str, as_of: date, now: datetime | None = None,
+        market_block: str | None = None,
     ) -> Material:
         now = now or datetime.now(timezone.utc)
         reports = {}
@@ -270,6 +276,8 @@ class HubAgent:
             add("지난 판단", f"{day.month}월 {day.day}일에는 {ACTION_LABEL[previous.action]}로 정했어요: {previous.summary}")
 
         blocks = buy_blocks(reports, as_of)
+        if market_block:
+            blocks.insert(0, market_block)
         if not KRX_SYMBOL.match(symbol):
             blocks.append("국내 주식이 아니라 주문할 수 없어요")
         allowed = tuple(
@@ -420,6 +428,8 @@ class HubAgent:
             })
             if config.enabled:
                 symbols.update(symbol.strip().upper() for symbol in config.symbols)
+        filtered = set(db.scalars(select(RiskLimit.user_id).where(RiskLimit.market_filter.is_(True))))
+        market_block = self.market_block(as_of) if filtered and self.market_block else None
         stopped = set(db.scalars(select(RiskLimit.user_id).where(RiskLimit.kill_switch.is_(True))))
 
         decisions = []
@@ -432,7 +442,9 @@ class HubAgent:
             ))}
             wanted = sorted(symbols | popular)
             materials = {
-                symbol: self._gather_or_none(db, user_id, symbol, as_of)
+                symbol: self._gather_or_none(
+                    db, user_id, symbol, as_of, market_block if user_id in filtered else None
+                )
                 for symbol in wanted if symbol not in done
             }
             # Only the LLM part runs in other threads; the database stays in this one.
@@ -446,9 +458,11 @@ class HubAgent:
             decisions += [done[symbol] for symbol in wanted if symbol in done]
         return decisions
 
-    def _gather_or_none(self, db: Session, user_id: int, symbol: str, as_of: date) -> Material | None:
+    def _gather_or_none(
+        self, db: Session, user_id: int, symbol: str, as_of: date, market_block: str | None,
+    ) -> Material | None:
         try:
-            material = self.gather(db, user_id, symbol, as_of)
+            material = self.gather(db, user_id, symbol, as_of, market_block=market_block)
         except Exception:
             logger.exception("허브 자료 모으기 실패: %s", symbol)
             db.rollback()

@@ -26,6 +26,7 @@ class Limits:
     max_weight_per_symbol: float
     max_daily_loss: float | None
     whitelist: list[str]
+    stop_loss_rate: float = 0.0  # 0: off
 
     @classmethod
     def from_risk(cls, risk: RiskLimit | None) -> "Limits":
@@ -40,6 +41,7 @@ class Limits:
             ),
             max_daily_loss=risk.max_daily_loss if risk else None,
             whitelist=list(risk.whitelist or []) if risk else [],
+            stop_loss_rate=float(pick(risk and risk.stop_loss_rate, settings.DEFAULT_STOP_LOSS_RATE)),
         )
 
 
@@ -99,7 +101,17 @@ def size_order(side: str, symbol: str, price: float, limits: Limits, account: Ac
     return max(0, math.floor(budget / price))
 
 
-def _mode_check(automation_mode: str, is_auto: bool) -> Check:
+def auto_allowed(risk: RiskLimit, is_stop_loss: bool) -> bool:
+    """May an order go out that the user did not approve?"""
+    return risk.automation_mode == "PAPER_AUTO" or (
+        is_stop_loss and risk.stop_loss_auto and risk.automation_mode in ORDER_MODES
+    )
+
+
+def _mode_check(automation_mode: str, is_auto: bool, stop_loss_auto: bool) -> Check:
+    if is_auto and stop_loss_auto:
+        ok = automation_mode in ORDER_MODES
+        return Check("mode", ok, "손절 자동 매도" if ok else "주문이 꺼져 있습니다")
     if is_auto:
         # Nobody approved this order, so it dies when automatic mode is off.
         ok = automation_mode == "PAPER_AUTO"
@@ -119,12 +131,14 @@ def evaluate(
     automation_mode: str,
     is_auto: bool = False,
     auto_halted: bool = False,
+    is_stop_loss: bool = False,
+    stop_loss_auto: bool = False,
 ) -> Decision:
     amount = quantity * price
     held_qty, held_value = account.holdings.get(symbol, (0, 0.0))
     checks = [
         Check("kill_switch", not kill_switch, "긴급 정지 꺼짐" if not kill_switch else "긴급 정지가 켜져 있습니다"),
-        _mode_check(automation_mode, is_auto),
+        _mode_check(automation_mode, is_auto, is_stop_loss and stop_loss_auto),
         Check(
             "symbol",
             bool(_SYMBOL.match(symbol)),
@@ -138,7 +152,8 @@ def evaluate(
             "잔고 비교 정상" if not auto_halted
             else "잔고가 앱 기록과 달라 자동 매매가 멈춰 있습니다",
         ))
-    if limits.whitelist:
+    # The list limits what to trade; it must not trap a losing stock.
+    if limits.whitelist and not is_stop_loss:
         allowed = symbol in limits.whitelist
         checks.append(Check(
             "whitelist", allowed, "허용 종목" if allowed else "허용 종목 목록에 없습니다"

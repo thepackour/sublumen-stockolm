@@ -38,12 +38,16 @@ def _settings_dict(risk: RiskLimit) -> dict:
         "max_positions": risk.max_positions,
         "max_weight_per_symbol": risk.max_weight_per_symbol,
         "whitelist": risk.whitelist,
+        "stop_loss_rate": risk.stop_loss_rate,
+        "stop_loss_auto": risk.stop_loss_auto,
+        "market_filter": risk.market_filter,
         # Limits the risk manager actually uses (server defaults filled in).
         "effective": {
             "max_order_amount": limits.max_order_amount,
             "max_positions": limits.max_positions,
             "max_weight_per_symbol": limits.max_weight_per_symbol,
             "max_daily_loss": limits.max_daily_loss,
+            "stop_loss_rate": limits.stop_loss_rate,
         },
     }
 
@@ -55,7 +59,9 @@ def get_settings(user: User = Depends(get_current_user), db: Session = Depends(g
 
 _LIMIT_FIELDS = (
     "max_order_amount", "max_positions", "max_weight_per_symbol", "max_daily_loss", "whitelist",
+    "stop_loss_rate",
 )
+_SWITCHES = ("stop_loss_auto", "market_filter")
 
 
 @router.patch("/settings")
@@ -84,6 +90,11 @@ def update_settings(
             if getattr(risk, name) != value:
                 changed[name] = value
                 setattr(risk, name, value)
+    for name in _SWITCHES:
+        value = getattr(request, name)
+        if value is not None and getattr(risk, name) != value:
+            changed[name] = value
+            setattr(risk, name, value)
     if changed:
         audit.record(db, actor, "risk_limits_changed", **changed)
     db.commit()

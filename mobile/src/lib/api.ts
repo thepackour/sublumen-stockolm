@@ -195,12 +195,16 @@ export type RiskLimits = {
   max_positions: number | null;
   max_weight_per_symbol: number | null;
   max_daily_loss: number | null;
+  /** 0.1 = sell at 10% below the buy price; 0 = off, null = server default. */
+  stop_loss_rate?: number | null;
 };
 
 export type TradingSettings = RiskLimits & {
   kill_switch: boolean;
   automation_mode: string;
   whitelist: string[];
+  stop_loss_auto?: boolean;
+  market_filter?: boolean;
   effective: RiskLimits & { max_order_amount: number; max_positions: number; max_weight_per_symbol: number };
 };
 
@@ -270,6 +274,7 @@ export type Order = {
   estimated_amount: number;
   status: OrderStatus;
   is_auto?: boolean;
+  is_stop_loss?: boolean;
   reason: string | null;
   veto_reason: string | null;
   risk_checks: RiskCheck[];
@@ -404,7 +409,7 @@ export const api = {
     request<TradingSettings>('/api/v1/trading/settings', { token }),
   updateTradingSettings: (
     token: string,
-    body: Partial<RiskLimits> & { automation_mode?: AutomationMode; whitelist?: string[] },
+    body: Partial<RiskLimits> & { automation_mode?: AutomationMode; whitelist?: string[]; stop_loss_auto?: boolean; market_filter?: boolean },
   ) => request<TradingSettings>('/api/v1/trading/settings', { method: 'PATCH', token, body }),
 
   orders: (token: string, scope: 'open' | 'all' = 'all', limit = 50) =>

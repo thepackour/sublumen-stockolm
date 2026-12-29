@@ -9,6 +9,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
+from time import sleep
 from typing import Callable
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,7 @@ MAX_REASONS = 3
 # Stocks analysed in the app this recently are watched too.
 ANALYSED_WITHIN = timedelta(days=30)
 WORKERS = 4  # stocks checked at the same time
+RETRY_AFTER_SECONDS = 5 * 60
 KRX_SYMBOL = re.compile(r"^\d[0-9A-Z]{5}$")
 US_SYMBOL = re.compile(r"^[A-Z]{1,5}([.-][A-Z])?$")  # AAPL, BRK.B
 # News, moods and charts are old the next day; a financial report stays the newest one.
@@ -106,33 +108,53 @@ def watched_symbols(db: Session) -> list[str]:
 
 def run_watched(
     db: Session, agent: str, assess: Callable[[str, AgentReport | None], Opinion | None],
-    workers: int = WORKERS,
+    workers: int = WORKERS, retry_if: Callable[[Exception], bool] | None = None,
 ) -> str:
     """Store the agent's opinion on every watched stock; return a public result.
 
     ``assess`` gets the stock and the agent's previous report. It runs in other
-    threads, so it must not use ``db``.
+    threads, so it must not use ``db``. Stocks whose error passes ``retry_if``
+    get one more try after ``RETRY_AFTER_SECONDS``.
     """
     checked = caution = missing = failed = 0
     last_error: Exception | None = None
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        running = [
-            (symbol, pool.submit(assess, symbol, latest(db, agent, symbol)))
-            for symbol in watched_symbols(db)
-        ]
-        for symbol, future in running:
-            try:
-                opinion = future.result()
-            except Exception as exc:
-                logger.exception("%s 점검 실패: %s", AGENTS[agent][0], symbol)
-                failed, last_error = failed + 1, exc
-                continue
-            if opinion is None:
-                missing += 1
-                continue
-            save(db, agent, symbol, opinion)
-            checked += 1
-            caution += opinion.verdict == "NEGATIVE"
+
+    def check(symbols: list[str], can_retry: Callable[[Exception], bool]) -> list[str]:
+        """Check the stocks and return those to try again."""
+        nonlocal checked, caution, missing, failed, last_error
+        again = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            running = [
+                (symbol, pool.submit(assess, symbol, latest(db, agent, symbol)))
+                for symbol in symbols
+            ]
+            for symbol, future in running:
+                try:
+                    opinion = future.result()
+                except Exception as exc:
+                    logger.exception("%s 점검 실패: %s", AGENTS[agent][0], symbol)
+                    if can_retry(exc):
+                        again.append(symbol)
+                    else:
+                        failed, last_error = failed + 1, exc
+                    continue
+                if opinion is None:
+                    missing += 1
+                    continue
+                save(db, agent, symbol, opinion)
+                checked += 1
+                caution += opinion.verdict == "NEGATIVE"
+        return again
+
+    again = check(watched_symbols(db), retry_if or (lambda exc: False))
+    if again:
+        logger.info(
+            "%s: 실패한 %d종목을 %d초 뒤 다시 점검합니다.",
+            AGENTS[agent][0], len(again), RETRY_AFTER_SECONDS,
+        )
+        db.commit()  # hold no transaction open while waiting
+        sleep(RETRY_AFTER_SECONDS)
+        check(again, lambda exc: False)
     if last_error is not None and not checked:
         raise last_error  # e.g. a wrong key or a blocked site: show the run as failed
     parts = [f"{checked}종목 점검"]

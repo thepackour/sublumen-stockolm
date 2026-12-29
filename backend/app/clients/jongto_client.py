@@ -1,9 +1,9 @@
 """Post titles from jongto.net (종토넷), a Korean stock community.
 
-robots.txt (checked 2026-12-23) allows this per-stock list and disallows the
+robots.txt (checked 2026-12-29) allows this per-stock list and disallows the
 all-stocks list (/api/articles), so only this one is used. Keep it light: one
-small request per stock a day, no post bodies, no authors. If the site refuses
-the request, fail; do not work around it.
+small request per stock a day (a second one if the first failed), no post bodies,
+no authors. If the site refuses the request, fail; do not work around it.
 """
 from __future__ import annotations
 

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Callable, Literal
 from zoneinfo import ZoneInfo
 
+import requests
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -54,6 +55,15 @@ class Theme(BaseModel):
 class SentimentOutput(BaseModel):
     labels: list[PostLabel]
     themes: list[Theme] = Field(default_factory=list)
+
+
+def is_temporary(exc: Exception) -> bool:
+    """Worth another try later. A refusal (4xx) of the community site is not."""
+    refused = (
+        isinstance(exc, requests.HTTPError)
+        and exc.response is not None and exc.response.status_code < 500
+    )
+    return not refused
 
 
 class SentimentAgent:
@@ -119,5 +129,5 @@ class SentimentAgent:
         """Check every watched stock and return a short public result."""
         # One at a time: the community site gets no parallel requests.
         return agent_reports.run_watched(
-            db, AGENT, lambda symbol, _: self.assess(symbol), workers=1
+            db, AGENT, lambda symbol, _: self.assess(symbol), workers=1, retry_if=is_temporary,
         )

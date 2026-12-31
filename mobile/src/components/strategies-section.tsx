@@ -1,7 +1,8 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { StrategyMaker } from '@/components/strategy-maker';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Chip, ErrorText, Field, Toggle } from '@/components/ui';
 import { IconButton } from '@/components/icon-button';
@@ -21,6 +22,14 @@ export function StrategiesSection() {
   const [symbols, setSymbols] = useState('');
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [making, setMaking] = useState(false);
+
+  // Set when opened from a "strategies are ready" notification.
+  const { ideaId } = useLocalSearchParams<{ ideaId?: string }>();
+  const closeMaker = () => {
+    setMaking(false);
+    if (ideaId) router.setParams({ ideaId: undefined });
+  };
 
   const load = useCallback(async () => {
     setError(null);
@@ -99,12 +108,23 @@ export function StrategiesSection() {
           <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <ThemedText type="smallBold">{config.name}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {displayName(config.strategy)} ·{' '}
-                {Object.entries(config.parameters)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join(', ')}
-              </ThemedText>
+              {config.rule_text ? (
+                <>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    살 때: {config.rule_text.buy.join(' + ')}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    팔 때: {config.rule_text.sell.join(' 또는 ')}
+                  </ThemedText>
+                </>
+              ) : (
+                <ThemedText type="small" themeColor="textSecondary">
+                  {displayName(config.strategy)} ·{' '}
+                  {Object.entries(config.parameters)
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join(', ')}
+                </ThemedText>
+              )}
             </View>
             <Toggle value={config.enabled} onValueChange={(v) => void toggle(config, v)} />
           </View>
@@ -113,7 +133,10 @@ export function StrategiesSection() {
         </Card>
       ))}
 
-      <Button title="새 전략 추가" tone="soft" onPress={() => setAdding(true)} />
+      <Button title="AI로 전략 만들기" onPress={() => setMaking(true)} />
+      <Button title="직접 전략 추가" tone="soft" onPress={() => setAdding(true)} />
+
+      {(making || !!ideaId) && <StrategyMaker onClose={closeMaker} onAdopted={() => void load()} />}
 
       <Modal
         visible={adding}
@@ -130,7 +153,7 @@ export function StrategiesSection() {
           <Card style={styles.dialog}>
             <View style={styles.row}>
               <ThemedText type="smallBold" style={{ flex: 1, fontSize: 18 }}>
-                새 전략 추가
+                직접 전략 추가
               </ThemedText>
               <IconButton icon="close" label="닫기" onPress={() => setAdding(false)} size={36} />
             </View>

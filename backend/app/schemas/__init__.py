@@ -20,6 +20,7 @@ from app.schemas.trading import (
     Signal,
     StockAnalysis,
     StrategyConfig,
+    StrategyIdea,
     WorkerHeartbeat,
 )
 from app.schemas.user import User
@@ -41,6 +42,7 @@ __all__ = [
     "NewsKeyword",
     "User",
     "StrategyConfig",
+    "StrategyIdea",
     "Signal",
     "StockAnalysis",
     "Order",

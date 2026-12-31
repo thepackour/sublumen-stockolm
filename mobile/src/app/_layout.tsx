@@ -44,11 +44,14 @@ function Gate() {
     if (!token || Platform.OS === 'web') return;
     const openFrom = (response: Notifications.NotificationResponse | null) => {
       const data = response?.notification.request.content.data as
-        | { type?: string; analysis_id?: number }
+        | { type?: string; analysis_id?: number; idea_id?: number }
         | undefined;
       if (data?.type === 'signal' || data?.type === 'hub') router.navigate('/signals');
       if (data?.type === 'order' || data?.type === 'weekly_report') router.navigate('/orders');
       if (data?.type === 'reconciliation') router.navigate('/');
+      if (data?.type === 'strategy_idea') {
+        router.navigate({ pathname: '/', params: { ideaId: String(data.idea_id) } });
+      }
       if (data?.type === 'analysis' && data.analysis_id) {
         router.navigate({ pathname: '/analysis', params: { analysisId: String(data.analysis_id) } });
       }

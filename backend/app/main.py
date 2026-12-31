@@ -11,6 +11,7 @@ from app.api.v1.chat import router as chat_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.devices import router as devices_router
 from app.api.v1.strategy_configs import router as strategy_configs_router
+from app.api.v1.strategy_ideas import router as strategy_ideas_router
 from app.api.v1.signals import router as signals_router
 from app.api.v1.trading import router as trading_router
 from app.api.v1.hub import router as hub_router
@@ -62,6 +63,7 @@ app.include_router(chat_router)
 app.include_router(auth_router)
 app.include_router(devices_router)
 app.include_router(strategy_configs_router)
+app.include_router(strategy_ideas_router)
 app.include_router(signals_router)
 app.include_router(trading_router)
 app.include_router(orders_router)

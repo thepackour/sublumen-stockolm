@@ -454,6 +454,28 @@ def test_full_approval_flow(session_factory, service, broker, push, clock, clien
     assert account_view["connected"] and account_view["positions"][0]["quantity"] == 14
 
 
+def test_account_shows_profit_per_holding(session_factory, service, broker, client):
+    rows = [
+        Holding("005930", "삼성전자", 10, 70_000, 77_000, 770_000, 70_000),
+        Holding("000660", "SK하이닉스", 2, 200_000, 180_000, 360_000, -40_000),
+        Holding("069500", "KODEX 200", 1, 40_000, 0, 0, 0),  # no price from the broker
+    ]
+    broker.balance = lambda: Balance(0, 0, 1_130_000, 1_130_000, 30_000, 0, rows)
+    with session_factory() as db:
+        service.sync_account(db)
+    view = client.get("/api/v1/account", headers=login(client)).json()["positions"]
+    found = {p["symbol"]: p for p in view}
+    assert found["005930"] == {
+        "symbol": "005930", "name": "삼성전자", "quantity": 10, "average_price": 70_000,
+        "current_price": 77_000, "profit_loss": 70_000, "profit_rate": pytest.approx(0.1),
+    }
+    assert found["000660"]["profit_loss"] == -40_000
+    assert found["000660"]["profit_rate"] == pytest.approx(-0.1)
+    unpriced = found["069500"]
+    assert unpriced["name"] == "KODEX 200"
+    assert unpriced["current_price"] is unpriced["profit_loss"] is unpriced["profit_rate"] is None
+
+
 def test_signal_only_mode_sends_plain_alert(session_factory, service, push, broker):
     with session_factory() as db:
         db.scalar(select(RiskLimit)).automation_mode = "SIGNAL_ONLY"

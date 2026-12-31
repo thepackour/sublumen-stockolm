@@ -260,6 +260,11 @@ class OrderService:
                 db.add(position)
             position.quantity = holding.quantity
             position.average_price = holding.average_price
+            position.name = holding.name or None
+            # Without a price the broker's profit means nothing either.
+            priced = holding.current_price > 0
+            position.current_price = holding.current_price if priced else None
+            position.profit_loss = holding.profit_loss if priced else None
         db.commit()
         return balance
 

@@ -7,7 +7,7 @@ import { StrategiesSection } from '@/components/strategies-section';
 import { ThemedText } from '@/components/themed-text';
 import { Button, Card, Chip, ErrorText, SideBadge, Toggle, formatNumber } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { api, type Account, type AutomationMode, type Signal, type TradingStatus } from '@/lib/api';
+import { api, type Account, type AutomationMode, type Position, type Signal, type TradingStatus } from '@/lib/api';
 import { useAuth, useToken } from '@/lib/auth';
 import { registerForPush } from '@/lib/push';
 
@@ -260,12 +260,7 @@ export default function DashboardScreen() {
               {formatNumber(account.asset_change)}원 · 평가손익 {formatNumber(account.profit_loss)}원
             </ThemedText>
             {account.positions.map((p) => (
-              <View key={p.symbol} style={styles.row}>
-                <ThemedText style={{ flex: 1 }}>{p.symbol}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {p.quantity}주 · 평균 {formatNumber(p.average_price)}원
-                </ThemedText>
-              </View>
+              <PositionRow key={p.symbol} position={p} />
             ))}
             <ThemedText type="small" themeColor="textMuted">
               {new Date(account.synced_at).toLocaleString('ko-KR')} 기준 (장중 10분마다 갱신)
@@ -306,7 +301,35 @@ export default function DashboardScreen() {
   );
 }
 
+function PositionRow({ position: p }: { position: Position }) {
+  const profit = p.profit_loss ?? null;
+  const sign = (profit ?? 0) > 0 ? '+' : '';
+  return (
+    <View style={styles.position}>
+      <View style={styles.row}>
+        <ThemedText numberOfLines={1} style={{ flex: 1 }}>
+          {p.name ?? p.symbol}
+        </ThemedText>
+        {profit !== null && (
+          <ThemedText
+            type="smallBold"
+            themeColor={profit > 0 ? 'buy' : profit < 0 ? 'sell' : 'textSecondary'}>
+            {sign}
+            {formatNumber(profit)}원
+            {p.profit_rate != null && ` (${sign}${formatNumber(p.profit_rate * 100, 2)}%)`}
+          </ThemedText>
+        )}
+      </View>
+      <ThemedText type="small" themeColor="textSecondary">
+        {p.quantity}주 · 평균 {formatNumber(p.average_price)}원
+        {p.current_price != null && ` · 현재 ${formatNumber(p.current_price)}원`}
+      </ThemedText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  position: { gap: Spacing.half },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });

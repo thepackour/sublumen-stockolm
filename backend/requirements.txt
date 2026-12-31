@@ -2,12 +2,9 @@ pydantic
 fastapi
 uvicorn
 python-dotenv
-google-generativeai
-google
 langgraph
 langchain
 langchain-core
-langchain-google-genai
 langchain-openai
 langchain-text-splitters
 openai>=1.50

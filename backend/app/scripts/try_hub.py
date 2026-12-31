@@ -2,7 +2,7 @@
 
 Run in the worker container, with one or more models to compare:
 
-    python -m app.scripts.try_hub gemini-3.5-flash-lite gpt-6-luna --times 5
+    python -m app.scripts.try_hub gpt-6-luna gpt-6-sol --times 5
 """
 import argparse
 import time

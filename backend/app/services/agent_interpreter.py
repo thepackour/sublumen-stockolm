@@ -92,7 +92,7 @@ def interpret(
             [{"id": i, "fact": fact.text} for i, fact in enumerate(facts)], ensure_ascii=False
         ),
     )
-    key = hashlib.sha256(f"{settings.GEMINI_MODEL}\n{locked}\n{prompt}".encode()).hexdigest()[:16]
+    key = hashlib.sha256(f"{settings.LLM_MODEL}\n{locked}\n{prompt}".encode()).hexdigest()[:16]
     if previous is not None and previous.data.get("interpretation_key") == key:
         return Opinion(
             previous.verdict, previous.confidence, previous.explanation,

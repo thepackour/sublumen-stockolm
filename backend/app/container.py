@@ -51,6 +51,7 @@ from app.services.technical_analysis_service import TechnicalAnalysisService
 from app.services.us_reports import UsReports
 from app.services.stock_overview_service import StockOverviewService
 from app.services.stock_analysis_service import StockAnalysisService
+from app.services.strategy_maker import StrategyMaker
 
 
 def build_llm(
@@ -256,6 +257,12 @@ class Container:
             chat_llm_factory=build_llm,
             financial_agent=self.financial_agent,
             disclosure_risks=self.news_agent.disclosure_risks,
+        )
+        self.strategy_maker = StrategyMaker(
+            SessionLocal,
+            self.technical_analysis_service,
+            self.notification_service,
+            lambda: build_llm("medium", timeout=180),
         )
 
         # tools

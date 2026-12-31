@@ -12,6 +12,7 @@ def run_backtest(
     slippage_rate: float = 0.0005,
     max_weight: float = 1.0,
     stop_loss_atr: float | None = None,
+    sell_tax_rate: float = 0.0,
 ) -> dict:
     """Run a long-only backtest with next-session-open execution.
 
@@ -19,6 +20,7 @@ def run_backtest(
     stop_loss_atr: sell at the next open once a close is this many ATRs or more
     below the buy price. The ATR is the one known when the buy was decided
     (column "atr"); without one there is no stop price, so no buy.
+    sell_tax_rate: tax on the amount of each sale (증권거래세).
     """
     if initial_capital <= 0:
         raise ValueError("initial_capital은 0보다 커야 합니다.")
@@ -68,7 +70,7 @@ def run_backtest(
                     })
             elif shares > 0 and (prior_signal == "SELL" or stop_hit):
                 fill_price = open_price * (1 - slippage_rate)
-                proceeds = shares * fill_price * (1 - commission_rate)
+                proceeds = shares * fill_price * (1 - commission_rate - sell_tax_rate)
                 completed_returns.append((proceeds - entry_cost) / entry_cost)
                 trades.append({
                     "signal_date": _date_string(signals.index[index - 1]),

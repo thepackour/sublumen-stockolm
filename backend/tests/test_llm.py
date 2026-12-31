@@ -18,6 +18,7 @@ from app.services.explainer_agent import Explanation
 from app.services.news_agent import NewsOutput
 from app.services.sentiment_agent import SentimentOutput
 from app.services.stock_analysis_service import AnalysisOutput
+from app.services.strategy_maker import Candidates
 
 
 @pytest.fixture
@@ -52,7 +53,7 @@ def loose_objects(schema):
 
 
 @pytest.mark.parametrize(
-    "output", [Interpretation, SentimentOutput, NewsOutput, Explanation, AnalysisOutput]
+    "output", [Interpretation, SentimentOutput, NewsOutput, Explanation, AnalysisOutput, Candidates]
 )
 def test_answers_are_asked_in_a_form_openai_accepts(sent, output):
     with pytest.raises(openai.BadRequestError):

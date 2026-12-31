@@ -42,6 +42,23 @@ class StrategyConfigCreateRequest(BaseModel):
     _symbols = field_validator("symbols")(_clean_symbols)
 
 
+class StrategyIdeaCreateRequest(BaseModel):
+    """What the user wants in their own words, and the stocks to test on."""
+
+    wish: str = Field(min_length=2, max_length=500)
+    # Every stock adds to the test time on a small server.
+    symbols: list[str] = Field(min_length=1, max_length=5)
+
+    _symbols = field_validator("symbols")(_clean_symbols)
+    _wish = field_validator("wish", mode="before")(
+        lambda value: value.strip() if isinstance(value, str) else value
+    )
+
+
+class StrategyIdeaAdoptRequest(BaseModel):
+    candidate: int = Field(ge=0, le=10)
+
+
 class StrategyConfigUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     parameters: dict[str, float] | None = None

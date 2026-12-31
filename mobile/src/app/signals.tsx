@@ -83,11 +83,14 @@ export default function SignalsScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             {signal.signal_date} 종가 {formatNumber(signal.close_price)} · {signal.strategy_config_name ?? signal.strategy}
           </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {Object.entries(signal.indicators)
-              .map(([key, value]) => `${key} ${formatNumber(value, 2)}`)
-              .join(' · ')}
-          </ThemedText>
+          {/* The reason of a made strategy already lists its conditions. */}
+          {signal.strategy !== 'custom_rule' && (
+            <ThemedText type="small" themeColor="textSecondary">
+              {Object.entries(signal.indicators)
+                .map(([key, value]) => `${key} ${formatNumber(value, 2)}`)
+                .join(' · ')}
+            </ThemedText>
+          )}
           <AgentOpinions opinions={signal.opinions} />
         </Card>
       ))}

@@ -13,8 +13,8 @@ from app.schemas.trading import StrategyConfig
 from app.schemas.user import User
 from app.services import audit
 from app.services.stock_query_service import StockQueryService
-from app.technical_analysis import get_strategy
-from app.technical_analysis.strategies import StrategyParameterError
+from app.technical_analysis import get_strategy, rules
+from app.technical_analysis.strategies import CustomStrategyName, StrategyParameterError
 
 router = APIRouter(prefix="/api/v1/strategy-configs", tags=["Strategy Configs"])
 
@@ -23,7 +23,7 @@ def get_stock_query_service() -> StockQueryService:
     return container.stock_query_service
 
 
-def _check_symbols(stocks: StockQueryService, symbols: list[str]) -> None:
+def check_symbols(stocks: StockQueryService, symbols: list[str]) -> None:
     unknown = stocks.without_prices(symbols)
     if unknown:
         raise ProjectException(
@@ -32,12 +32,17 @@ def _check_symbols(stocks: StockQueryService, symbols: list[str]) -> None:
         )
 
 
-def _to_dict(config: StrategyConfig) -> dict:
+def config_to_dict(config: StrategyConfig) -> dict:
     return {
         "id": config.id,
         "name": config.name,
         "strategy": config.strategy,
         "parameters": config.parameters,
+        # A made strategy in plain words; null for the built-in ones.
+        "rule_text": (
+            rules.describe_rule(config.parameters)
+            if config.strategy == CustomStrategyName.RULE.value else None
+        ),
         "symbols": config.symbols,
         "enabled": config.enabled,
         "updated_at": config.updated_at,
@@ -65,7 +70,7 @@ def list_configs(user: User = Depends(get_current_user), db: Session = Depends(g
         .where(StrategyConfig.user_id == user.id, StrategyConfig.deleted_at.is_(None))
         .order_by(StrategyConfig.id)
     ).all()
-    return [_to_dict(config) for config in configs]
+    return [config_to_dict(config) for config in configs]
 
 
 @router.post("")
@@ -76,7 +81,7 @@ def create_config(
     stocks: StockQueryService = Depends(get_stock_query_service),
 ):
     parameters = _resolve(request.strategy.value, request.parameters)
-    _check_symbols(stocks, request.symbols)
+    check_symbols(stocks, request.symbols)
     config = StrategyConfig(
         user_id=user.id,
         name=request.name,
@@ -89,7 +94,7 @@ def create_config(
     db.flush()
     audit.record(db, f"user:{user.id}", "strategy_created", str(config.id))
     db.commit()
-    return _to_dict(config)
+    return config_to_dict(config)
 
 
 @router.patch("/{config_id}")
@@ -105,12 +110,12 @@ def update_config(
     if "parameters" in changes:
         changes["parameters"] = _resolve(config.strategy, changes["parameters"])
     # Only new codes, so that a stock without prices can still be kept or removed.
-    _check_symbols(stocks, [s for s in changes.get("symbols", []) if s not in config.symbols])
+    check_symbols(stocks, [s for s in changes.get("symbols", []) if s not in config.symbols])
     for field, value in changes.items():
         setattr(config, field, value)
     audit.record(db, f"user:{user.id}", "strategy_updated", str(config.id), **changes)
     db.commit()
-    return _to_dict(config)
+    return config_to_dict(config)
 
 
 @router.delete("/{config_id}")

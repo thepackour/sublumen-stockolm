@@ -7,6 +7,7 @@ from numbers import Real
 
 import pandas as pd
 
+from app.technical_analysis import rules
 from app.technical_analysis.indicators import (
     bollinger_bands,
     relative_strength_index,
@@ -20,12 +21,19 @@ class StrategyName(str, Enum):
     BOLLINGER_REBOUND = "bollinger_rebound"
 
 
+class CustomStrategyName(str, Enum):
+    """Strategies that mean nothing without parameters, so not in StrategyName:
+    the agents and the app loop over that one with default values."""
+
+    RULE = "custom_rule"
+
+
 class StrategyParameterError(ValueError):
     pass
 
 
 class TechnicalStrategy(ABC):
-    name: StrategyName
+    name: StrategyName | CustomStrategyName
     display_name: str
     description: str
     default_parameters: dict[str, float]
@@ -215,6 +223,62 @@ class BollingerReboundStrategy(TechnicalStrategy):
         return result, resolved
 
 
+class RuleStrategy(TechnicalStrategy):
+    """Buys when all buy conditions hold and sells when any sell condition does.
+
+    The parameters are a rule of ``rules``. A signal comes only on the first day
+    its conditions hold, not on every day they stay true. Selling wins over
+    buying, so a stock is never bought on a day its own rule would sell it.
+    """
+
+    name = CustomStrategyName.RULE
+    display_name = "직접 만든 전략"
+    description = "고른 조건을 조합해 만든 전략입니다."
+    default_parameters = {}
+    # How many conditions hold; empty while there is not enough history.
+    indicator_columns = ("buy_matched", "sell_matched")
+
+    def resolve_parameters(self, supplied):
+        try:
+            return rules.clean_rule(supplied)
+        except ValueError as exc:
+            raise StrategyParameterError(str(exc)) from exc
+
+    def required_history(self, parameters=None) -> int:
+        # One more bar: a signal compares with the day before.
+        return rules.bars_needed(self.resolve_parameters(parameters)) + 1
+
+    def apply(self, prices, parameters=None):
+        rule = self.resolve_parameters(parameters)
+        result = self._signal_frame(prices)
+        try:
+            checks = {
+                side: [(rules.describe(c), *rules.evaluate(c, prices)) for c in rule[side]]
+                for side in ("buy", "sell")
+            }
+        except ValueError as exc:
+            raise StrategyParameterError(str(exc)) from exc
+        ready = pd.Series(True, index=result.index)
+        for _, _, known in (*checks["buy"], *checks["sell"]):
+            ready &= known
+        for side in ("buy", "sell"):
+            matched = sum(holds.astype(int) for _, holds, _ in checks[side])
+            result[f"{side}_matched"] = matched.where(ready)
+        sell = result["sell_matched"] >= 1
+        buy = (result["buy_matched"] == len(rule["buy"])) & ~sell
+        usable = ready & ready.shift(1, fill_value=False)
+        first_buy = usable & buy & ~buy.shift(1, fill_value=False)
+        first_sell = usable & sell & ~sell.shift(1, fill_value=False)
+        result.loc[first_buy, ["signal", "reason"]] = [
+            "BUY", f"사는 조건이 모두 맞았습니다: {', '.join(text for text, _, _ in checks['buy'])}.",
+        ]
+        for day in result.index[first_sell]:
+            met = ", ".join(text for text, holds, _ in checks["sell"] if holds.loc[day])
+            result.loc[day, ["signal", "reason"]] = ["SELL", f"파는 조건이 맞았습니다: {met}."]
+        return result, rule
+
+
+_RULE_STRATEGY = RuleStrategy()
 _STRATEGIES: dict[StrategyName, TechnicalStrategy] = {
     strategy.name: strategy
     for strategy in (
@@ -226,6 +290,8 @@ _STRATEGIES: dict[StrategyName, TechnicalStrategy] = {
 
 
 def get_strategy(name: StrategyName | str) -> TechnicalStrategy:
+    if name == CustomStrategyName.RULE:
+        return _RULE_STRATEGY
     try:
         return _STRATEGIES[StrategyName(name)]
     except (KeyError, ValueError) as exc:

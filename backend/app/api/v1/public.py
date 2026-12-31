@@ -24,7 +24,8 @@ from app.core.exceptions import ProjectException
 from app.schemas.trading import AnalysisSummary, RiskLimit, Signal
 from app.services import agent_activity
 from app.services.signal_service import market_today
-from app.technical_analysis import list_strategies
+from app.technical_analysis import get_strategy, list_strategies
+from app.technical_analysis.strategies import CustomStrategyName
 
 router = APIRouter(prefix="/api/v1/public", tags=["Public"])
 # The HTML page itself, served by the backend so any reverse proxy only
@@ -51,6 +52,8 @@ def public_signals(
 ):
     cutoff = market_today() - timedelta(days=settings.PUBLIC_SIGNAL_DELAY_DAYS)
     names = {item["name"]: item["display_name"] for item in list_strategies()}
+    custom = CustomStrategyName.RULE.value
+    names[custom] = get_strategy(custom).display_name
     signals = db.scalars(
         select(Signal)
         .where(Signal.signal_date <= cutoff)
@@ -63,7 +66,10 @@ def public_signals(
             "side": signal.side,
             "signal_date": signal.signal_date,
             "strategy": names.get(signal.strategy, signal.strategy),
-            "reason": signal.reason,
+            # The reason of a strategy made by the user spells out its rule.
+            "reason": (
+                "직접 만든 전략의 조건이 맞았습니다." if signal.strategy == custom else signal.reason
+            ),
         }
         for signal in signals
     ]

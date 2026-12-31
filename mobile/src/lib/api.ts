@@ -150,11 +150,53 @@ export type HubDecision = {
   created_at: string;
 };
 
+export type RuleText = { buy: string[]; sell: string[] };
+
+/** How a made strategy did on past prices, in percent. */
+export type TestResult = {
+  return_rate: number;
+  buy_and_hold: number;
+  max_drawdown: number;
+  trades: number;
+  wins: number;
+  open_positions: number;
+};
+
+export type StrategyCandidate = RuleText & {
+  name: string;
+  idea: string;
+  /** The part of the test period the AI got results of. */
+  seen: TestResult;
+  /** The part it never saw. */
+  unseen: TestResult;
+  verdict: { tone: 'good' | 'neutral' | 'bad'; text: string };
+  /** Set once it is registered as a strategy. */
+  config_id: number | null;
+};
+
+export type StrategyIdea = {
+  id: number;
+  wish: string;
+  stocks: { symbol: string; name: string }[];
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  error: string | null;
+  result: {
+    candidates: StrategyCandidate[];
+    not_covered: string;
+    skipped: string[];
+    seen_period: { start: string; end: string };
+    unseen_period: { start: string; end: string };
+  } | null;
+  created_at: string;
+};
+
 export type StrategyConfig = {
   id: number;
   name: string;
   strategy: string;
-  parameters: Record<string, number>;
+  parameters: Record<string, unknown>;
+  /** A strategy made from conditions, in plain words. Missing on older servers. */
+  rule_text?: RuleText | null;
   symbols: string[];
   enabled: boolean;
   updated_at: string;
@@ -447,6 +489,19 @@ export const api = {
     request<StrategyConfig>(`/api/v1/strategy-configs/${id}`, { method: 'PATCH', token, body }),
   deleteStrategyConfig: (token: string, id: number) =>
     request(`/api/v1/strategy-configs/${id}`, { method: 'DELETE', token }),
+
+  latestStrategyIdea: (token: string) =>
+    request<StrategyIdea | null>('/api/v1/strategy-ideas/latest', { token }),
+  strategyIdea: (token: string, id: number) =>
+    request<StrategyIdea>(`/api/v1/strategy-ideas/${id}`, { token }),
+  startStrategyIdea: (token: string, wish: string, symbols: string[]) =>
+    request<StrategyIdea>('/api/v1/strategy-ideas', { method: 'POST', token, body: { wish, symbols } }),
+  adoptStrategyIdea: (token: string, id: number, candidate: number) =>
+    request<StrategyConfig>(`/api/v1/strategy-ideas/${id}/adopt`, {
+      method: 'POST',
+      token,
+      body: { candidate },
+    }),
 
   searchStocks: (token: string, query: string) =>
     request<StockSearchItem[]>('/api/v1/stocks', { token, query: { query, limit: 10 } }),

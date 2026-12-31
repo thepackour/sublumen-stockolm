@@ -41,6 +41,26 @@ class StrategyConfig(Base, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
+class StrategyIdea(Base, TimestampMixin):
+    """Strategies the AI made from a wish, with their test results.
+
+    ``result`` holds the candidates the app shows. Nothing trades on this table:
+    a chosen candidate is copied into ``strategy_configs``.
+    """
+
+    __tablename__ = "strategy_ideas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    wish: Mapped[str] = mapped_column(Text, nullable=False)
+    symbols: Mapped[list] = mapped_column(JSON, nullable=False)
+    # RUNNING -> DONE | FAILED
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    result: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Signal(Base, TimestampMixin):
     __tablename__ = "signals"
     __table_args__ = (UniqueConstraint("dedup_key", name="uq_signals_dedup_key"),)

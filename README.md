@@ -26,7 +26,7 @@ Stock-olm 서비스 통합 레포지토리입니다.
 
 ### 기타
 
-- **LLM :** Gemini Flash (추후 변경 예정)
+- **LLM :** OpenAI gpt-6-luna
 - **데이터 소스 :** FinanceDataReader , yfinance
 - **외부 API :** NAVER API , DART API
 - **라이브러리 :** TA-Lib , backtrader, PyTorch

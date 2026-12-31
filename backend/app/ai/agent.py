@@ -1,18 +1,8 @@
-from dotenv import load_dotenv
+from functools import lru_cache
+
 from langchain.agents import create_agent
-from langchain_google_genai import ChatGoogleGenerativeAI
 
-from app.container import container
-from app.core.config import settings
-
-llm = ChatGoogleGenerativeAI(
-    model=settings.GEMINI_MODEL,
-    temperature=0.7,
-    max_tokens=None,
-    timeout=None,
-    max_retries=2,
-    google_api_key=settings.GEMINI_API_KEY
-)
+from app.container import build_llm, container
 
 stock_tool = container.stock_tool
 news_tool = container.news_tool
@@ -40,8 +30,8 @@ system_prompt = """
 답변은 JSON으로 출력하지 않고 사용자 친화적으로 요약하라.
 """
 
-agent = create_agent(
-    model=llm,
-    tools=tools,
-    system_prompt=system_prompt
-)
+
+@lru_cache
+def get_agent():
+    # Built on first use: a missing key must not stop the API from starting.
+    return create_agent(model=build_llm(), tools=tools, system_prompt=system_prompt)

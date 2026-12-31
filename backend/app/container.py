@@ -53,36 +53,29 @@ from app.services.stock_overview_service import StockOverviewService
 from app.services.stock_analysis_service import StockAnalysisService
 
 
-def _analysis_llm():
-    # Imported lazily: the chat agent module builds its LLM client on import.
-    from app.ai.agent import llm
-    return llm
+def build_llm(
+    effort: str = "low", timeout: int = 60, max_retries: int = 2, model: str | None = None,
+):
+    """An OpenAI chat model. ``effort`` is how long it may think: none, low, medium...
 
-
-def _agent_llm(timeout: int = 60, max_retries: int = 2):
-    # Temperature 0: the same texts should get the same answer.
-    from langchain_google_genai import ChatGoogleGenerativeAI
-    return ChatGoogleGenerativeAI(
-        model=settings.GEMINI_MODEL,
-        temperature=0,
+    No temperature: OpenAI refuses it whenever the model thinks before answering.
+    """
+    from langchain_openai import ChatOpenAI  # lazy: slow to import
+    return ChatOpenAI(
+        model=model or settings.LLM_MODEL,
+        reasoning_effort=effort,
         timeout=timeout,
         max_retries=max_retries,
-        google_api_key=settings.GEMINI_API_KEY,
+        api_key=settings.OPENAI_API_KEY,
     )
 
 
 def build_hub_llm(model: str):
     """The hub weighs opinions against each other, so it gets time to think.
 
-    No temperature: current Gemini models ignore it, and equal answers are
-    checked by asking again (see HubAgent).
+    Equal answers are checked by asking again (see HubAgent).
     """
-    common = dict(model=model, reasoning_effort="medium", timeout=90, max_retries=2)
-    if model.startswith("gpt"):
-        from langchain_openai import ChatOpenAI
-        return ChatOpenAI(api_key=settings.OPENAI_API_KEY, **common)
-    from langchain_google_genai import ChatGoogleGenerativeAI
-    return ChatGoogleGenerativeAI(google_api_key=settings.GEMINI_API_KEY, **common)
+    return build_llm("medium", timeout=90, model=model)
 
 
 def _token_key(env: str, app_key: str) -> str:
@@ -215,12 +208,12 @@ class Container:
             self.corp_info_repository,
         )
         self.financial_agent = FinancialAgent(
-            self.financial_statement_service, llm_factory=_agent_llm, us_reports=self.us_reports,
+            self.financial_statement_service, llm_factory=build_llm, us_reports=self.us_reports,
         )
-        self.technical_agent = TechnicalAgent(self.technical_analysis_service, _agent_llm)
-        self.sentiment_agent = SentimentAgent(JongtoClient(), _agent_llm)
+        self.technical_agent = TechnicalAgent(self.technical_analysis_service, build_llm)
+        self.sentiment_agent = SentimentAgent(JongtoClient(), build_llm)
         self.news_agent = NewsAgent(
-            self.news_repository, self.financial_statement_service, _agent_llm,
+            self.news_repository, self.financial_statement_service, build_llm,
             us_reports=self.us_reports,
         )
         self.popular_stock_service = PopularStockService(KrxClient(), build_kis_ranking_client)
@@ -229,7 +222,7 @@ class Container:
         )
         # A push waits 10 seconds at most, then goes out with the hub's own words.
         self.explainer_agent = ExplainerAgent(
-            _agent_llm, lambda: _agent_llm(timeout=10, max_retries=1)
+            build_llm, lambda: build_llm("none", timeout=10, max_retries=1)
         )
         self.news_query_service = NewsQueryService(
             self.news_repository,
@@ -258,7 +251,9 @@ class Container:
             self.stock_overview_service,
             self.technical_analysis_service,
             self.notification_service,
-            _analysis_llm,
+            # Runs in the background, so it may think longer than the chat.
+            lambda: build_llm("medium", timeout=180),
+            chat_llm_factory=build_llm,
             financial_agent=self.financial_agent,
             disclosure_risks=self.news_agent.disclosure_risks,
         )

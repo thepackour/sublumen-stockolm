@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends
 from app.core.security import get_current_user
 from pydantic import BaseModel
 
-from app.ai.agent import agent
+from app.ai.agent import get_agent
+from app.services.stock_analysis_service import message_text
 
 # Used by the Expo app only: login required.
 router = APIRouter(prefix="/api/v1", tags=["Chat"], dependencies=[Depends(get_current_user)])
@@ -17,7 +18,7 @@ async def chat(req: ChatRequest):
 
     print(repr(req.question))
 
-    result = agent.invoke(
+    result = get_agent().invoke(
         {
             "messages": [
                 {
@@ -30,11 +31,7 @@ async def chat(req: ChatRequest):
 
     message = result["messages"][-1]
 
-    if isinstance(message.content, list):
-        answer = message.content[0]["text"]
-    else:
-        answer = message.content
-
+    # The content can start with a reasoning part, which has no text.
     return {
-        "answer": answer
+        "answer": message_text(message)
     }

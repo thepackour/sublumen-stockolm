@@ -6,10 +6,10 @@ if os.getenv("ENV") != "docker":
 
 
 class Settings:
-    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-    # News embeddings (search over stored news).
+    # Every AI feature: the agents, the hub, analysis, chat and news embeddings.
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    # An OpenAI model.
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "") or "gpt-6-luna"
     DATABASE_URL: str = os.getenv(
         "DB_URL",
         "postgresql+psycopg2://postgres:postgres@localhost:5432/stockolm",
@@ -76,8 +76,8 @@ class Settings:
     # The hub reads the opinions and decides 매수/매도/유지. "false" goes back
     # to orders made directly from the technical signals.
     HUB_ENABLED: bool = os.getenv("HUB_ENABLED", "true").strip().lower() == "true"
-    # A Gemini model, or an OpenAI one ("gpt-..."). Compare: app.scripts.try_hub.
-    HUB_MODEL: str = os.getenv("HUB_MODEL", "") or GEMINI_MODEL
+    # Only if the hub should use another OpenAI model. Compare: app.scripts.try_hub.
+    HUB_MODEL: str = os.getenv("HUB_MODEL", "") or LLM_MODEL
     HUB_MAX_BUYS_PER_DAY: int = int(os.getenv("HUB_MAX_BUYS_PER_DAY", "2"))
 
     # 한국투자증권 Open API (stage 2: paper account only). Only the worker

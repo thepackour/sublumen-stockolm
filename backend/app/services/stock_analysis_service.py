@@ -96,7 +96,7 @@ def _aware(value: datetime | None) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _text(message) -> str:
+def message_text(message) -> str:
     content = getattr(message, "content", message)
     if isinstance(content, list):
         return "".join(
@@ -121,9 +121,12 @@ class StockAnalysisService:
             runner: Callable[[Callable[[], None]], None] = _thread_runner,
             clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
             financial_agent=None,
+            chat_llm_factory: Callable[[], object] | None = None,
             disclosure_risks: Callable[[str], tuple[list, list] | None] | None = None,
     ):
         self.disclosure_risks = disclosure_risks
+        # Follow-up questions: someone is waiting for the answer.
+        self.chat_llm_factory = chat_llm_factory or llm_factory
         self.session_factory = session_factory
         self.overview_service = overview_service
         self.technical_analysis_service = technical_analysis_service
@@ -324,4 +327,4 @@ class StockAnalysisService:
             HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"])
             for m in messages
         ]
-        return _text(self.llm_factory().invoke(history)).strip()
+        return message_text(self.chat_llm_factory().invoke(history)).strip()

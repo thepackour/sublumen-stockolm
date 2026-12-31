@@ -2,7 +2,7 @@
 import os
 from datetime import date, timedelta
 
-os.environ.setdefault("GEMINI_API_KEY", "test-key")
+os.environ.setdefault("OPENAI_API_KEY", "test-key")
 
 import httpx
 import numpy as np

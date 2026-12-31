@@ -22,7 +22,7 @@ jobs:
       - name: Backend tests
         working-directory: backend
         env:
-          GEMINI_API_KEY: ci-placeholder
+          OPENAI_API_KEY: ci-placeholder
         run: |
           pip install -r requirements.txt
           python -m pytest -q tests --ignore=tests/request_test.py

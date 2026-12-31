@@ -331,6 +331,18 @@ export type Order = {
   opinions?: AgentOpinion[];
 };
 
+export type Position = {
+  symbol: string;
+  quantity: number;
+  average_price: number;
+  /** Missing on older servers; null until the next balance sync. */
+  name?: string | null;
+  current_price?: number | null;
+  profit_loss?: number | null;
+  /** 0.1 = 10% above what was paid. */
+  profit_rate?: number | null;
+};
+
 export type Account =
   | { connected: false; account_type: string; positions: [] }
   | {
@@ -343,7 +355,7 @@ export type Account =
       profit_loss: number;
       asset_change: number;
       synced_at: string;
-      positions: { symbol: string; quantity: number; average_price: number }[];
+      positions: Position[];
     };
 
 export type StockSearchItem = {

@@ -157,6 +157,10 @@ class Position(Base, TimestampMixin):
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     average_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # As the broker reported them at the last sync; null until then.
+    name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    current_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    profit_loss: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
 class AccountSnapshot(Base):

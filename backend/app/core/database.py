@@ -119,3 +119,11 @@ def init_db():
             "market_filter BOOLEAN NOT NULL DEFAULT false",
         ):
             connection.execute(text(f"ALTER TABLE risk_limits ADD COLUMN IF NOT EXISTS {column}"))
+
+        # Shown per holding in the app; filled by the next balance sync.
+        for column in (
+            "name VARCHAR(100)",
+            "current_price DOUBLE PRECISION",
+            "profit_loss DOUBLE PRECISION",
+        ):
+            connection.execute(text(f"ALTER TABLE positions ADD COLUMN IF NOT EXISTS {column}"))

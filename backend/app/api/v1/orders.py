@@ -103,6 +103,21 @@ def reject_order(order_id: int, user: User = Depends(get_current_user), db: Sess
     return order_dict(order_service.reject(db, user.id, order))
 
 
+def position_dict(position: Position, name: str | None) -> dict:
+    cost = position.average_price * position.quantity
+    profit = position.profit_loss
+    return {
+        "symbol": position.symbol,
+        "name": name,
+        "quantity": position.quantity,
+        "average_price": position.average_price,
+        "current_price": position.current_price,
+        "profit_loss": profit,
+        # 0.1 = 10% above what was paid.
+        "profit_rate": profit / cost if profit is not None and cost > 0 else None,
+    }
+
+
 @router.get("/account")
 def get_account(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Balance as last read by the worker (it syncs every 10 minutes in market hours)."""
@@ -114,6 +129,7 @@ def get_account(user: User = Depends(get_current_user), db: Session = Depends(ge
     ).all()
     if snapshot is None:
         return {"connected": False, "account_type": order_service.ACCOUNT, "positions": []}
+    names = stock_names(db, [p.symbol for p in positions])
     return {
         "connected": True,
         "account_type": snapshot.account_type,
@@ -124,8 +140,5 @@ def get_account(user: User = Depends(get_current_user), db: Session = Depends(ge
         "profit_loss": snapshot.profit_loss,
         "asset_change": snapshot.asset_change,
         "synced_at": order_service.aware(snapshot.synced_at),
-        "positions": [
-            {"symbol": p.symbol, "quantity": p.quantity, "average_price": p.average_price}
-            for p in positions
-        ],
+        "positions": [position_dict(p, names.get(p.symbol) or p.name) for p in positions],
     }
